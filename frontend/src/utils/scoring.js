@@ -1,0 +1,80 @@
+export const CATEGORY_WEIGHTS = [
+  { key: 'visualDesign', deviceKey: 'visualDesign', label: 'Visual Design & Creativity', shortLabel: 'Visual', weight: 0.2, percent: 20 },
+  { key: 'userExperience', deviceKey: 'ux', label: 'User Experience (UX)', shortLabel: 'UX', weight: 0.2, percent: 20 },
+  { key: 'layoutConsistency', deviceKey: 'layout', label: 'Layout & Consistency', shortLabel: 'Layout', weight: 0.1, percent: 10 },
+  { key: 'responsiveness', deviceKey: 'responsiveness', label: 'Responsive Design', shortLabel: 'Responsive', weight: 0.15, percent: 15 },
+  { key: 'navigationFunctionality', deviceKey: 'functionality', label: 'Navigation & Functionality', shortLabel: 'Functionality', weight: 0.1, percent: 10 },
+  { key: 'accessibility', deviceKey: 'accessibility', label: 'Accessibility', shortLabel: 'Accessibility', weight: 0.1, percent: 10 },
+  { key: 'performance', deviceKey: 'performance', label: 'Performance & Loading Speed', shortLabel: 'Performance', weight: 0.1, percent: 10 },
+  { key: 'stability', deviceKey: 'stability', label: 'Technical Stability', shortLabel: 'Stability', weight: 0.05, percent: 5 },
+];
+
+export const DESKTOP_WEIGHTS = [
+  { key: 'visualDesign', label: 'Visual Design', shortLabel: 'Visual', weight: 0.2, percent: 20 },
+  { key: 'ux', label: 'UX', shortLabel: 'UX', weight: 0.15, percent: 15 },
+  { key: 'layout', label: 'Layout', shortLabel: 'Layout', weight: 0.15, percent: 15 },
+  { key: 'responsiveness', label: 'Responsiveness', shortLabel: 'Responsive', weight: 0.05, percent: 5 },
+  { key: 'functionality', label: 'Functionality', shortLabel: 'Functionality', weight: 0.15, percent: 15 },
+  { key: 'accessibility', label: 'Accessibility', shortLabel: 'Accessibility', weight: 0.1, percent: 10 },
+  { key: 'performance', label: 'Performance', shortLabel: 'Performance', weight: 0.15, percent: 15 },
+  { key: 'stability', label: 'Stability', shortLabel: 'Stability', weight: 0.05, percent: 5 },
+];
+
+export const MOBILE_WEIGHTS = [
+  { key: 'visualDesign', label: 'Visual Design', shortLabel: 'Visual', weight: 0.15, percent: 15 },
+  { key: 'ux', label: 'UX', shortLabel: 'UX', weight: 0.2, percent: 20 },
+  { key: 'layout', label: 'Layout', shortLabel: 'Layout', weight: 0.1, percent: 10 },
+  { key: 'responsiveness', label: 'Responsiveness', shortLabel: 'Responsive', weight: 0.2, percent: 20 },
+  { key: 'functionality', label: 'Functionality', shortLabel: 'Functionality', weight: 0.15, percent: 15 },
+  { key: 'accessibility', label: 'Accessibility', shortLabel: 'Accessibility', weight: 0.1, percent: 10 },
+  { key: 'performance', label: 'Performance', shortLabel: 'Performance', weight: 0.05, percent: 5 },
+  { key: 'stability', label: 'Stability', shortLabel: 'Stability', weight: 0.05, percent: 5 },
+];
+
+export function computeOverallFromDevices(desktopScore, mobileScore, desktopWeight = 0.4, mobileWeight = 0.6) {
+  const dValid = typeof desktopScore === 'number';
+  const mValid = typeof mobileScore === 'number';
+  if (!dValid && !mValid) return null;
+  if (dValid && !mValid) return Math.round(desktopScore * 10) / 10;
+  if (!dValid && mValid) return Math.round(mobileScore * 10) / 10;
+  const totalW = desktopWeight + mobileWeight > 0 ? desktopWeight + mobileWeight : 1;
+  return Math.round(((desktopScore * desktopWeight + mobileScore * mobileWeight) / totalW) * 10) / 10;
+}
+
+export function getScoreTier(score) {
+  if (score === null || score === undefined || Number.isNaN(Number(score))) {
+    return {
+      label: 'Not Tested',
+      tone: 'neutral',
+      badgeClass: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-white/[0.08] dark:text-[#f5f5f7]/60 dark:border-white/[0.12]',
+      barClass: 'bg-slate-400',
+      textClass: 'text-slate-500 dark:text-[#f5f5f7]/55',
+    };
+  }
+  const n = Number(score);
+  if (n >= 80) {
+    return {
+      label: 'Good',
+      tone: 'good',
+      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70',
+      barClass: 'bg-emerald-500',
+      textClass: 'text-emerald-600 dark:text-emerald-400',
+    };
+  }
+  if (n >= 60) {
+    return {
+      label: 'Average',
+      tone: 'average',
+      badgeClass: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70',
+      barClass: 'bg-amber-500',
+      textClass: 'text-amber-600 dark:text-amber-400',
+    };
+  }
+  return {
+    label: 'Needs Work',
+    tone: 'issue',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
+    barClass: 'bg-rose-500',
+    textClass: 'text-rose-600 dark:text-rose-400',
+  };
+}
