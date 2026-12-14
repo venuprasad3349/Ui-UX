@@ -1,15 +1,84 @@
+import { fork } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { auditRepository } from '../db/auditRepository.js';
 import { assertSafePublicUrl } from '../security/urlGuard.js';
-import { captureAndInspectSite } from '../services/playwrightService.js';
-import { runLighthouseAudit } from '../services/lighthouseService.js';
-import { runAxeAccessibilityAudit } from '../services/axeService.js';
-import { evaluateSiteWithVisionAi } from '../services/visionAiService.js';
-import { calculateSiteScores, rankSites } from '../services/scoringService.js';
+import { rankSites } from '../services/scoringService.js';
 import { buildComparisonReport } from '../services/reportService.js';
 import { streamAuditReportPdf } from '../services/pdfService.js';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const WORKER_PATH = path.resolve(__dirname, '../workers/auditWorker.js');
+
 const VALID_SLOTS = ['A', 'B', 'C', 'D', 'E'];
 const inFlightJobs = new Set();
+let workerChain = Promise.resolve();
+
+function enqueueWorkerJob(jobKey, mode, auditId, extraArg = null) {
+  inFlightJobs.add(jobKey);
+
+  const runWorker = () =>
+    new Promise((resolve) => {
+      const args = [mode, auditId];
+      if (extraArg) args.push(extraArg);
+
+      const child = fork(WORKER_PATH, args, {
+        env: {
+          ...process.env,
+          NODE_OPTIONS: '--max-old-space-size=128',
+        },
+        stdio: 'inherit',
+      });
+
+      child.on('error', async (err) => {
+        console.error(`[Worker spawn error] ${jobKey}:`, err);
+        await markStaleAuditFailed(auditId, mode, `Failed to start audit worker: ${err.message}`);
+        resolve();
+      });
+
+      child.on('exit', async (code, signal) => {
+        if (code !== 0 || signal) {
+          const reason =
+            signal === 'SIGKILL'
+              ? 'Browser exceeded available container memory while auditing this page.'
+              : `Audit worker exited unexpectedly (code=${code}, signal=${signal}).`;
+          console.error(`[Worker exit] ${jobKey}: ${reason}`);
+          await markStaleAuditFailed(auditId, mode, reason);
+        }
+        resolve();
+      });
+    });
+
+  workerChain = workerChain
+    .then(runWorker, runWorker)
+    .finally(() => {
+      inFlightJobs.delete(jobKey);
+    });
+}
+
+async function markStaleAuditFailed(auditId, mode, reason) {
+  try {
+    const activeState = mode === 'capture' ? 'capturing' : 'analyzing';
+    const audit = await auditRepository.getAuditById(auditId);
+    if (!audit || audit.status !== activeState) return;
+
+    for (const site of audit.sites || []) {
+      if (site.status === activeState || site.status === 'pending') {
+        await auditRepository.updateSite(auditId, site.id, {
+          status: 'failed',
+          errorMessage: reason,
+        });
+      }
+    }
+
+    await auditRepository.updateAuditStatus(auditId, 'failed', {
+      errorMessage: reason,
+    });
+  } catch (err) {
+    console.error('[markStaleAuditFailed Error]', err);
+  }
+}
 
 export async function listAudits(req, res, next) {
   try {
@@ -88,50 +157,6 @@ export async function getAudit(req, res, next) {
   }
 }
 
-async function runCapturePipeline(auditId) {
-  try {
-    const audit = await auditRepository.getAuditById(auditId);
-    if (!audit) return;
-
-    for (const site of audit.sites) {
-      await auditRepository.updateSite(audit.id, site.id, { status: 'capturing', errorMessage: null });
-      try {
-        const result = await captureAndInspectSite(audit.id, site);
-        await auditRepository.updateSite(audit.id, site.id, {
-          status: 'captured',
-          screenshots: result.screenshots,
-          objectiveMetrics: {
-            ...(site.objectiveMetrics || {}),
-            desktop: result.desktop,
-            mobile: result.mobile,
-            tablet: result.tablet,
-          },
-        });
-      } catch (siteErr) {
-        await auditRepository.updateSite(audit.id, site.id, {
-          status: 'failed',
-          errorMessage: siteErr.message,
-        });
-      }
-    }
-
-    const afterCapture = await auditRepository.getAuditById(audit.id);
-    const anyCaptured = (afterCapture?.sites || []).some((s) => s.status === 'captured');
-    const firstErr = (afterCapture?.sites || []).find((s) => s.errorMessage)?.errorMessage || null;
-    await auditRepository.updateAuditStatus(
-      audit.id,
-      anyCaptured ? 'captured' : 'failed',
-      anyCaptured ? {} : { errorMessage: firstErr || 'Screenshot capture failed for all sites.' }
-    );
-  } catch (err) {
-    await auditRepository
-      .updateAuditStatus(auditId, 'failed', { errorMessage: err.message })
-      .catch(() => {});
-  } finally {
-    inFlightJobs.delete(`capture:${auditId}`);
-  }
-}
-
 export async function captureAuditScreenshots(req, res, next) {
   const auditId = req.params.id;
   try {
@@ -145,123 +170,11 @@ export async function captureAuditScreenshots(req, res, next) {
     }
 
     const updated = await auditRepository.updateAuditStatus(audit.id, 'capturing');
-    inFlightJobs.add(`capture:${auditId}`);
-    setImmediate(() => {
-      runCapturePipeline(auditId);
-    });
+    enqueueWorkerJob(`capture:${auditId}`, 'capture', auditId);
 
     res.status(202).json({ audit: updated, async: true });
   } catch (err) {
     next(err);
-  }
-}
-
-async function runAnalyzePipeline(auditId, overrideConfig = null) {
-  try {
-    const audit = await auditRepository.getAuditById(auditId);
-    if (!audit) return;
-
-    for (const site of audit.sites) {
-      const siteConfig = overrideConfig || site.scores?.config || {};
-      await auditRepository.updateSite(audit.id, site.id, { status: 'analyzing', errorMessage: null });
-      try {
-        let currentMetrics = { ...(site.objectiveMetrics || {}) };
-        let currentScreenshots = { ...(site.screenshots || {}) };
-        let buffers = {};
-
-        if (
-          !currentScreenshots.desktopUrl ||
-          !currentScreenshots.mobileUrl ||
-          !currentMetrics.desktop?.tested ||
-          !currentMetrics.mobile?.tested
-        ) {
-          const captureRes = await captureAndInspectSite(audit.id, site);
-          currentScreenshots = captureRes.screenshots;
-          buffers = captureRes.buffers;
-          currentMetrics.desktop = captureRes.desktop;
-          currentMetrics.mobile = captureRes.mobile;
-          currentMetrics.tablet = captureRes.tablet;
-        }
-
-        // Run sequentially so only one Chromium instance is active at a time on memory-constrained hosts
-        const lhResults = await runLighthouseAudit(site.url);
-        const desktopAxe = await runAxeAccessibilityAudit(site.url, 'desktop');
-        const mobileAxe = await runAxeAccessibilityAudit(site.url, 'mobile');
-
-        currentMetrics = {
-          ...currentMetrics,
-          desktop: {
-            ...(currentMetrics.desktop || {}),
-            lighthouse: lhResults.desktop,
-            axe: desktopAxe,
-          },
-          mobile: {
-            ...(currentMetrics.mobile || {}),
-            lighthouse: lhResults.mobile,
-            axe: mobileAxe,
-          },
-        };
-
-        const aiEvaluation = await evaluateSiteWithVisionAi(
-          { ...site, screenshots: currentScreenshots },
-          currentMetrics,
-          buffers
-        );
-
-        const scores = calculateSiteScores(currentMetrics, aiEvaluation, siteConfig);
-
-        await auditRepository.updateSite(audit.id, site.id, {
-          status: 'completed',
-          screenshots: currentScreenshots,
-          objectiveMetrics: currentMetrics,
-          aiEvaluation,
-          scores,
-        });
-      } catch (siteErr) {
-        await auditRepository.updateSite(audit.id, site.id, {
-          status: 'failed',
-          errorMessage: siteErr.message,
-        });
-      }
-    }
-
-    const refreshed = await auditRepository.getAuditById(audit.id);
-    const completedSites = (refreshed.sites || []).filter((s) => s.status === 'completed');
-
-    if (completedSites.length === 0) {
-      const firstErr =
-        (refreshed.sites || []).find((s) => s.errorMessage)?.errorMessage ||
-        'Website analysis failed for all submitted URLs.';
-      await auditRepository.updateAuditStatus(audit.id, 'failed', {
-        winnerSiteId: null,
-        errorMessage: firstErr,
-      });
-      return;
-    }
-
-    const ranked = rankSites(completedSites);
-    for (const rankedSite of ranked) {
-      await auditRepository.updateSite(audit.id, rankedSite.id, { scores: rankedSite.scores });
-    }
-
-    const withRanks = await auditRepository.getAuditById(audit.id);
-    const report = buildComparisonReport({
-      ...withRanks,
-      sites: (withRanks.sites || []).filter((s) => s.status === 'completed'),
-    });
-    await auditRepository.saveComparisonReport(audit.id, report);
-
-    const winnerSite = ranked[0];
-    await auditRepository.updateAuditStatus(audit.id, 'completed', {
-      winnerSiteId: winnerSite?.id || null,
-      errorMessage: null,
-    });
-  } catch (err) {
-    await auditRepository
-      .updateAuditStatus(auditId, 'failed', { errorMessage: err.message })
-      .catch(() => {});
-  } finally {
-    inFlightJobs.delete(`analyze:${auditId}`);
   }
 }
 
@@ -278,11 +191,8 @@ export async function analyzeAudit(req, res, next) {
     }
 
     const updated = await auditRepository.updateAuditStatus(audit.id, 'analyzing');
-    inFlightJobs.add(`analyze:${auditId}`);
-    const overrideConfig = req.body?.evaluationConfig || null;
-    setImmediate(() => {
-      runAnalyzePipeline(auditId, overrideConfig);
-    });
+    const overrideConfig = req.body?.evaluationConfig ? JSON.stringify(req.body.evaluationConfig) : null;
+    enqueueWorkerJob(`analyze:${auditId}`, 'analyze', auditId, overrideConfig);
 
     res.status(202).json({ audit: updated, async: true });
   } catch (err) {
