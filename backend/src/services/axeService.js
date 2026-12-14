@@ -13,7 +13,10 @@ export async function analyzeAxeOnPage(page, device = 'desktop', timeoutMs = 100
     let timer;
     let builder = new AxeBuilder({ page });
     if (process.env.RENDER === 'true') {
-      builder = builder.exclude('svg').exclude('iframe');
+      builder = builder
+        .exclude('svg')
+        .exclude('iframe')
+        .disableRules(['color-contrast', 'color-contrast-enhanced']);
     }
     const results = await Promise.race([
       builder.analyze(),

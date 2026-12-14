@@ -51,7 +51,7 @@ async function createSafeContext(browser, viewport, isMobile = false, hostCache 
     viewport,
     isMobile,
     hasTouch: isMobile,
-    deviceScaleFactor: isMobile ? 2 : 1,
+    deviceScaleFactor: process.env.RENDER === 'true' ? 1 : isMobile ? 2 : 1,
     javaScriptEnabled: true,
     ignoreHTTPSErrors: false,
     userAgent: isMobile ? MOBILE_UA : DESKTOP_UA,

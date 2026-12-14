@@ -7,7 +7,7 @@ if (!mode || !auditId) {
   process.exit(1);
 }
 
-const WORKER_TIMEOUT_MS = Number(process.env.WORKER_TIMEOUT_MS || 90000);
+const WORKER_TIMEOUT_MS = Number(process.env.WORKER_TIMEOUT_MS || 120000);
 setTimeout(() => {
   console.error(`[AuditWorker Timeout] Exceeded ${WORKER_TIMEOUT_MS}ms for ${mode}:${auditId}`);
   process.exit(1);
