@@ -418,7 +418,7 @@ export async function captureAndInspectSite(auditId, site) {
       const pageLoadFailed = !response || response.status() >= 400;
 
       desktopBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
-      fullPageBuffer = await desktopPage.screenshot({ type: 'png', fullPage: true });
+      fullPageBuffer = await desktopPage.screenshot({ type: 'png', fullPage: true }).catch(() => null);
 
       const dom = await inspectDesktopDom(desktopPage);
       const brokenLinks = await sampleBrokenLinks(desktopPage);

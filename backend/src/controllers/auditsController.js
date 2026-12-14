@@ -183,11 +183,10 @@ async function runAnalyzePipeline(auditId, overrideConfig = null) {
           currentMetrics.tablet = captureRes.tablet;
         }
 
-        const [lhResults, desktopAxe, mobileAxe] = await Promise.all([
-          runLighthouseAudit(site.url),
-          runAxeAccessibilityAudit(site.url, 'desktop'),
-          runAxeAccessibilityAudit(site.url, 'mobile'),
-        ]);
+        // Run sequentially so only one Chromium instance is active at a time on memory-constrained hosts
+        const lhResults = await runLighthouseAudit(site.url);
+        const desktopAxe = await runAxeAccessibilityAudit(site.url, 'desktop');
+        const mobileAxe = await runAxeAccessibilityAudit(site.url, 'mobile');
 
         currentMetrics = {
           ...currentMetrics,

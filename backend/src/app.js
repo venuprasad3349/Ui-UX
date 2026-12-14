@@ -9,19 +9,22 @@ import { auditRepository } from './db/auditRepository.js';
 export function createApp() {
   const app = express();
 
-  app.use(
-    helmet({
-      crossOriginResourcePolicy: { policy: 'cross-origin' },
-    })
-  );
   const allowedOrigins = env.corsOrigin
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
 
+  const corsOptions = {
+    origin: allowedOrigins.length <= 1 ? allowedOrigins[0] || '*' : allowedOrigins,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  };
+
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions));
   app.use(
-    cors({
-      origin: allowedOrigins.length <= 1 ? allowedOrigins[0] || '*' : allowedOrigins,
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
   );
   app.use(express.json({ limit: '2mb' }));

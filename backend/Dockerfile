@@ -16,6 +16,7 @@ RUN mkdir -p data uploads
 
 ENV NODE_ENV=production
 ENV PORT=10000
+ENV NODE_OPTIONS="--max-old-space-size=256"
 
 EXPOSE 10000
 

@@ -74,7 +74,18 @@ export async function runDeviceLighthouseAudit(rawUrl, device = 'desktop') {
   try {
     chrome = await launchChrome({
       chromePath,
-      chromeFlags: ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+      chromeFlags: [
+        '--headless=new',
+        '--no-sandbox',
+        '--disable-gpu',
+        '--disable-dev-shm-usage',
+        '--disable-extensions',
+        '--disable-background-networking',
+        '--mute-audio',
+        '--no-first-run',
+        '--renderer-process-limit=1',
+        '--js-flags=--max-old-space-size=192',
+      ],
     });
 
     const pass1 = await runSingleLighthousePass(safeUrl, chrome.port, device);

@@ -17,7 +17,22 @@ export function findSystemBrowserExecutable() {
 }
 
 export async function launchChromiumBrowser(extraArgs = []) {
-  const baseArgs = ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', ...extraArgs];
+  const baseArgs = [
+    '--no-sandbox',
+    '--disable-setuid-sandbox',
+    '--disable-dev-shm-usage',
+    '--disable-gpu',
+    '--disable-extensions',
+    '--disable-background-networking',
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--disable-features=Translate,BackForwardCache,AcceptCHFrame,MediaRouter,OptimizationHints',
+    '--mute-audio',
+    '--no-first-run',
+    '--renderer-process-limit=1',
+    '--js-flags=--max-old-space-size=192',
+    ...extraArgs,
+  ];
   const strategies = [
     { channel: 'chrome', headless: true, args: baseArgs },
     { channel: 'msedge', headless: true, args: baseArgs },
