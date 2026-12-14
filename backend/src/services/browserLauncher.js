@@ -38,7 +38,6 @@ export async function launchChromiumBrowser(extraArgs = []) {
     '--media-cache-size=1',
     '--aggressive-cache-discard',
     '--renderer-process-limit=1',
-    '--js-flags=--max-old-space-size=128',
     ...extraArgs,
   ];
   const strategies = [

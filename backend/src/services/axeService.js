@@ -11,8 +11,12 @@ const MOBILE_UA =
 export async function analyzeAxeOnPage(page, device = 'desktop', timeoutMs = 10000) {
   try {
     let timer;
+    let builder = new AxeBuilder({ page });
+    if (process.env.RENDER === 'true') {
+      builder = builder.exclude('svg').exclude('iframe');
+    }
     const results = await Promise.race([
-      new AxeBuilder({ page }).analyze(),
+      builder.analyze(),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error(`axe-core ${device} timed out after ${timeoutMs}ms`)), timeoutMs);
       }),

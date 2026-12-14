@@ -94,13 +94,13 @@ async function createSafeContext(browser, viewport, isMobile = false, hostCache 
 
 async function navigateAndSettle(page, url) {
   const start = Date.now();
-  const navTimeout = Math.min(env.browserTimeoutMs, 15000);
+  const navTimeout = Math.min(env.browserTimeoutMs, 12000);
   const response = await page.goto(url, {
     waitUntil: 'domcontentloaded',
     timeout: navTimeout,
   });
-  await page.waitForLoadState('load', { timeout: 2500 }).catch(() => { });
-  await page.waitForTimeout(150);
+  await page.waitForLoadState('load', { timeout: 1500 }).catch(() => { });
+  await page.waitForTimeout(100);
   const loadingTimeMs = Date.now() - start;
   return { response, loadingTimeMs };
 }
@@ -468,7 +468,7 @@ export async function captureAndInspectSite(auditId, site) {
         const pageLoadFailed = !response || response.status() >= 400;
 
         desktopBuffer = await desktopPage
-          .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 8000 })
+          .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 6000 })
           .catch(() => null);
         console.log(`[Playwright] Desktop shot done (${Date.now() - desktopStepStart}ms): ${safeUrl}`);
         if (!minimalScreenshots) {
@@ -483,31 +483,34 @@ export async function captureAndInspectSite(auditId, site) {
 
         const dom = await inspectDesktopDom(desktopPage);
         const desktopVitals = await collectVitalsFromPage(desktopPage, 'desktop', loadingTimeMs);
-        const [brokenLinks, desktopAxe] = await Promise.all([
-          sampleBrokenLinks(desktopPage, linkCache),
-          analyzeAxeOnPage(desktopPage, 'desktop', minimalScreenshots ? 9000 : 15000),
-        ]);
-        console.log(`[Playwright] Desktop dom/axe done (${Date.now() - desktopStepStart}ms): ${safeUrl}`);
 
         // Laptop viewport check (1024x768)
         await desktopPage.setViewportSize(VIEWPORTS.laptop);
-        await desktopPage.waitForTimeout(80);
+        await desktopPage.waitForTimeout(60);
         const laptopOverflowPx = await measureViewportOverflow(desktopPage);
         if (!minimalScreenshots) {
           laptopBuffer = await desktopPage
-            .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 8000 })
+            .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 6000 })
             .catch(() => null);
         }
 
         // Tablet viewport check (768x1024)
         await desktopPage.setViewportSize(VIEWPORTS.tablet);
-        await desktopPage.waitForTimeout(80);
+        await desktopPage.waitForTimeout(60);
         const tabletOverflowPx = await measureViewportOverflow(desktopPage);
         if (!minimalScreenshots) {
           tabletBuffer = await desktopPage
-            .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 8000 })
+            .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 6000 })
             .catch(() => null);
         }
+
+        // Restore desktop viewport for accurate axe evaluation after geometry checks
+        await desktopPage.setViewportSize(VIEWPORTS.desktop);
+        const [brokenLinks, desktopAxe] = await Promise.all([
+          sampleBrokenLinks(desktopPage, linkCache),
+          analyzeAxeOnPage(desktopPage, 'desktop', minimalScreenshots ? 6000 : 12000),
+        ]);
+        console.log(`[Playwright] Desktop dom/axe done (${Date.now() - desktopStepStart}ms): ${safeUrl}`);
 
         const desktopIssues = [];
         if (dom.horizontalOverflowPx > 0) desktopIssues.push(`Horizontal overflow (${dom.horizontalOverflowPx}px)`);
@@ -693,26 +696,28 @@ export async function captureAndInspectSite(auditId, site) {
         const pageLoadFailed = !response || response.status() >= 400;
 
         mobileBuffer = await mobilePage
-          .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 8000 })
+          .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 6000 })
           .catch(() => null);
         const dom = await inspectMobileDom(mobilePage);
         const mobileVitals = await collectVitalsFromPage(mobilePage, 'mobile', loadingTimeMs);
-        const [brokenLinks, mobileAxe] = await Promise.all([
-          sampleBrokenLinks(mobilePage, linkCache),
-          analyzeAxeOnPage(mobilePage, 'mobile', minimalScreenshots ? 9000 : 15000),
-        ]);
-        console.log(`[Playwright] Mobile dom/axe done (${Date.now() - mobileStepStart}ms): ${safeUrl}`);
         const touchCheck = await testMobileTouchInteraction(mobilePage);
 
         // Small mobile viewport check (360x800)
         await mobilePage.setViewportSize(VIEWPORTS.smallMobile);
-        await mobilePage.waitForTimeout(80);
+        await mobilePage.waitForTimeout(60);
         const smallMobileOverflowPx = await measureViewportOverflow(mobilePage);
         if (!minimalScreenshots) {
           smallMobileBuffer = await mobilePage
-            .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 8000 })
+            .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 6000 })
             .catch(() => null);
         }
+
+        await mobilePage.setViewportSize(VIEWPORTS.mobile);
+        const [brokenLinks, mobileAxe] = await Promise.all([
+          sampleBrokenLinks(mobilePage, linkCache),
+          analyzeAxeOnPage(mobilePage, 'mobile', minimalScreenshots ? 6000 : 12000),
+        ]);
+        console.log(`[Playwright] Mobile dom/axe done (${Date.now() - mobileStepStart}ms): ${safeUrl}`);
 
         const mobileIssues = [];
         if (dom.horizontalOverflowPx > 0 || smallMobileOverflowPx > 0) {
