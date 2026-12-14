@@ -8,9 +8,15 @@ const DESKTOP_UA =
 const MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
-export async function analyzeAxeOnPage(page, device = 'desktop') {
+export async function analyzeAxeOnPage(page, device = 'desktop', timeoutMs = 10000) {
   try {
-    const results = await new AxeBuilder({ page }).analyze();
+    let timer;
+    const results = await Promise.race([
+      new AxeBuilder({ page }).analyze(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`axe-core ${device} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]).finally(() => clearTimeout(timer));
     const violations = results.violations || [];
 
     const countById = (ids) =>
