@@ -28,7 +28,11 @@ async function createSafeContext(browser, viewport, isMobile = false, hostCache 
   });
 
   await context.route('**/*', async (route) => {
-    const reqUrl = route.request().url();
+    const req = route.request();
+    if (req.resourceType() === 'media') {
+      return route.abort('blockedbyclient');
+    }
+    const reqUrl = req.url();
     if (reqUrl.startsWith('data:') || reqUrl.startsWith('blob:') || reqUrl === 'about:blank') {
       return route.continue();
     }
@@ -418,7 +422,11 @@ export async function captureAndInspectSite(auditId, site) {
       const pageLoadFailed = !response || response.status() >= 400;
 
       desktopBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
-      fullPageBuffer = await desktopPage.screenshot({ type: 'png', fullPage: true }).catch(() => null);
+      const desktopScrollHeight = await desktopPage.evaluate(() => document.documentElement?.scrollHeight || 900);
+      fullPageBuffer =
+        desktopScrollHeight <= 6000
+          ? await desktopPage.screenshot({ type: 'png', fullPage: true }).catch(() => null)
+          : desktopBuffer;
 
       const dom = await inspectDesktopDom(desktopPage);
       const brokenLinks = await sampleBrokenLinks(desktopPage);

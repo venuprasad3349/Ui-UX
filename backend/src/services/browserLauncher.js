@@ -29,8 +29,13 @@ export async function launchChromiumBrowser(extraArgs = []) {
     '--disable-features=Translate,BackForwardCache,AcceptCHFrame,MediaRouter,OptimizationHints',
     '--mute-audio',
     '--no-first-run',
+    '--no-zygote',
+    '--disable-breakpad',
+    '--disable-component-update',
+    '--disable-sync',
+    '--disable-default-apps',
     '--renderer-process-limit=1',
-    '--js-flags=--max-old-space-size=192',
+    '--js-flags=--max-old-space-size=128',
     ...extraArgs,
   ];
   const strategies = [
