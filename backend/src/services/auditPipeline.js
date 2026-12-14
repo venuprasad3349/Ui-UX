@@ -76,9 +76,13 @@ export async function runAnalyzePipeline(auditId, overrideConfig = null) {
         }
 
         // Run sequentially so only one Chromium instance is active at a time on memory-constrained hosts
+        console.log(`[Analyze] Lighthouse start: ${site.url}`);
         const lhResults = await runLighthouseAudit(site.url);
+        console.log(`[Analyze] Axe desktop start: ${site.url}`);
         const desktopAxe = await runAxeAccessibilityAudit(site.url, 'desktop');
+        console.log(`[Analyze] Axe mobile start: ${site.url}`);
         const mobileAxe = await runAxeAccessibilityAudit(site.url, 'mobile');
+        console.log(`[Analyze] Vision/Scoring start: ${site.url}`);
 
         currentMetrics = {
           ...currentMetrics,

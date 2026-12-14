@@ -10,6 +10,7 @@ async function runSingleLighthousePass(safeUrl, port, device = 'desktop') {
     output: 'json',
     logLevel: 'error',
     onlyCategories: ['performance'],
+    skipAudits: ['screenshot-thumbnails', 'final-screenshot', 'full-page-screenshot'],
     formFactor: isMobile ? 'mobile' : 'desktop',
     throttlingMethod: 'simulate',
     throttling: isMobile
@@ -83,13 +84,19 @@ export async function runDeviceLighthouseAudit(rawUrl, device = 'desktop') {
         '--disable-background-networking',
         '--mute-audio',
         '--no-first-run',
+        '--no-zygote',
+        '--disable-breakpad',
+        '--disable-component-update',
+        '--disable-sync',
+        '--disable-default-apps',
         '--renderer-process-limit=1',
-        '--js-flags=--max-old-space-size=192',
+        '--js-flags=--max-old-space-size=128',
       ],
     });
 
     const pass1 = await runSingleLighthousePass(safeUrl, chrome.port, device);
-    const pass2 = await runSingleLighthousePass(safeUrl, chrome.port, device);
+    const singlePassOnly = process.env.RENDER === 'true' || process.env.LIGHTHOUSE_PASSES === '1';
+    const pass2 = singlePassOnly ? pass1 : await runSingleLighthousePass(safeUrl, chrome.port, device);
 
     return {
       tested: true,

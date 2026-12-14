@@ -20,5 +20,5 @@ ENV NODE_OPTIONS="--max-old-space-size=160"
 
 EXPOSE 10000
 
-CMD ["npm", "start"]
+CMD ["node", "src/server.js"]
 
