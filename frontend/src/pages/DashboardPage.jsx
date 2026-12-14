@@ -14,6 +14,8 @@ import {
   Columns3,
   Loader2,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { useAudits } from '../hooks/useAudits';
 import { auditsApi } from '../api/auditsApi';
@@ -57,6 +59,22 @@ export function DashboardPage() {
   const [comparing, setComparing] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [activeKpiKey, setActiveKpiKey] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(6);
+
+  const totalPages = Math.max(1, Math.ceil(audits.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStartIdx = (safePage - 1) * pageSize;
+  const paginatedAudits = useMemo(
+    () => audits.slice(pageStartIdx, pageStartIdx + pageSize),
+    [audits, pageStartIdx, pageSize]
+  );
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
 
   useEffect(() => {
     const validSet = new Set(audits.map((a) => a.id));
@@ -70,12 +88,15 @@ export function DashboardPage() {
     );
   };
 
+  const pageIds = paginatedAudits.map((a) => a.id);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+
   const toggleSelectAll = () => {
     setActionError(null);
-    if (selectedIds.length === audits.length && audits.length > 0) {
-      setSelectedIds([]);
+    if (allPageSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !pageIds.includes(id)));
     } else {
-      setSelectedIds(audits.map((a) => a.id));
+      setSelectedIds((prev) => [...new Set([...prev, ...pageIds])]);
     }
   };
 
@@ -361,8 +382,8 @@ export function DashboardPage() {
                 <th className="w-10 px-4 py-3">
                   <input
                     type="checkbox"
-                    aria-label="Select all audits"
-                    checked={audits.length > 0 && selectedIds.length === audits.length}
+                    aria-label="Select all audits on page"
+                    checked={allPageSelected}
                     onChange={toggleSelectAll}
                     className="h-4 w-4 rounded border-black/20 accent-[#0071e3]"
                   />
@@ -383,7 +404,7 @@ export function DashboardPage() {
                   </td>
                 </tr>
               ) : (
-                audits.map((audit, idx) => {
+                paginatedAudits.map((audit, idx) => {
                   const sorted = [...(audit.sites || [])].sort(
                     (a, b) => (b?.scores?.overall ?? -1) - (a?.scores?.overall ?? -1)
                   );
@@ -464,6 +485,97 @@ export function DashboardPage() {
             </tbody>
           </table>
         </div>
+
+        {!loading && audits.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/[0.08] px-5 py-3.5 text-xs dark:border-white/[0.1]">
+            <div className="flex items-center gap-3 text-[#0000008f] dark:text-[#f5f5f7]/60">
+              <span>
+                Showing{' '}
+                <strong className="font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">
+                  {pageStartIdx + 1}–{Math.min(pageStartIdx + pageSize, audits.length)}
+                </strong>{' '}
+                of{' '}
+                <strong className="font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">
+                  {audits.length}
+                </strong>
+              </span>
+
+              <label className="inline-flex items-center gap-1.5">
+                <span>Rows:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Rows per page"
+                  className="rounded-lg border border-black/[0.1] bg-white px-2 py-1 text-xs text-[#1d1d1f] focus:border-[#0071e3] focus:outline-none dark:border-white/[0.15] dark:bg-black/50 dark:text-[#f5f5f7]"
+                >
+                  <option value={6}>6</option>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 rounded-full border border-black/[0.1] px-3 py-1.5 font-medium text-[#1d1d1f] transition hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/[0.15] dark:text-[#f5f5f7] dark:hover:bg-white/[0.08]"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Prev
+              </button>
+
+              {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                .filter(
+                  (p) => p === 1 || p === totalPages || Math.abs(p - safePage) <= 1
+                )
+                .reduce((acc, p, idx, arr) => {
+                  if (idx > 0 && p - arr[idx - 1] > 1) {
+                    acc.push(`ellipsis-${p}`);
+                  }
+                  acc.push(p);
+                  return acc;
+                }, [])
+                .map((item) =>
+                  typeof item === 'string' ? (
+                    <span
+                      key={item}
+                      className="px-1.5 text-[#0000008f] dark:text-[#f5f5f7]/50"
+                    >
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => setCurrentPage(item)}
+                      className={`h-7 min-w-[28px] rounded-full px-2 font-mono text-xs font-medium transition ${
+                        item === safePage
+                          ? 'bg-[#1d1d1f] text-white dark:bg-[#0071e3]'
+                          : 'border border-black/[0.1] text-[#1d1d1f] hover:bg-black/[0.04] dark:border-white/[0.15] dark:text-[#f5f5f7] dark:hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex items-center gap-1 rounded-full border border-black/[0.1] px-3 py-1.5 font-medium text-[#1d1d1f] transition hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/[0.15] dark:text-[#f5f5f7] dark:hover:bg-white/[0.08]"
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <KpiDetailModal
