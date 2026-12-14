@@ -45,7 +45,7 @@ export function ComparisonPage() {
   const { settings } = useEvaluationSettings();
   const { audit, loading, actionLoading, error, triggerCapture, triggerAnalysis } = useAuditDetail(id);
   const [activeTab, setActiveTab] = useState('overall');
-  const [viewportMode, setViewportMode] = useState('desktop');
+  const [viewportMode, setViewportMode] = useState('overall');
   const [desktopWeightPct, setDesktopWeightPct] = useState(settings.desktopWeightPct ?? 40);
 
   useEffect(() => {
@@ -133,6 +133,18 @@ export function ComparisonPage() {
 
             {activeTab === 'overall' && (
               <div className="inline-flex rounded-full border border-black/[0.1] bg-white p-1 dark:border-white/[0.14] dark:bg-[#1d1d1f]">
+                <button
+                  type="button"
+                  onClick={() => setViewportMode('overall')}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ${
+                    viewportMode === 'overall'
+                      ? 'bg-[#1d1d1f] text-white dark:bg-[#0071e3]'
+                      : 'text-[#0000008f] dark:text-[#f5f5f7]/65'
+                  }`}
+                >
+                  <Columns3 className="h-3.5 w-3.5" />
+                  Overall
+                </button>
                 <button
                   type="button"
                   onClick={() => setViewportMode('desktop')}
@@ -273,8 +285,8 @@ export function ComparisonPage() {
                   <SiteComparisonCard
                     key={site.id || site.slot}
                     site={site}
-                    mode="overall"
-                    viewportMode={viewportMode}
+                    mode={viewportMode}
+                    viewportMode={viewportMode === 'mobile' ? 'mobile' : 'desktop'}
                     desktopWeight={desktopWeight}
                     mobileWeight={mobileWeight}
                     isWinner={site.slot === winnerSlot && site.status === 'completed'}
@@ -309,7 +321,7 @@ export function ComparisonPage() {
                   </div>
                 </div>
 
-                <DimensionRadarChart sites={rankedSites} mode="overall" />
+                <DimensionRadarChart sites={rankedSites} mode={viewportMode} />
               </div>
             </div>
           )}
