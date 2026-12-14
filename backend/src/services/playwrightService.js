@@ -18,6 +18,34 @@ const DESKTOP_UA =
 const MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
+const BLOCKED_RESOURCE_TYPES = new Set(['media', 'websocket', 'eventsource']);
+const BLOCKED_TRACKER_HOSTS = [
+  'google-analytics.com',
+  'googletagmanager.com',
+  'doubleclick.net',
+  'googlesyndication.com',
+  'facebook.net',
+  'connect.facebook.net',
+  'hotjar.com',
+  'clarity.ms',
+  'mixpanel.com',
+  'segment.io',
+  'segment.com',
+  'newrelic.com',
+  'nr-data.net',
+  'sentry.io',
+  'bat.bing.com',
+  'analytics.tiktok.com',
+  'snap.licdn.com',
+  'youtube.com',
+  'vimeo.com',
+];
+
+function isBlockedTrackerHost(hostname = '') {
+  const lower = hostname.toLowerCase();
+  return BLOCKED_TRACKER_HOSTS.some((domain) => lower === domain || lower.endsWith(`.${domain}`));
+}
+
 async function createSafeContext(browser, viewport, isMobile = false, hostCache = new Map()) {
   const context = await browser.newContext({
     viewport,
@@ -31,7 +59,7 @@ async function createSafeContext(browser, viewport, isMobile = false, hostCache 
 
   await context.route('**/*', async (route) => {
     const req = route.request();
-    if (req.resourceType() === 'media') {
+    if (BLOCKED_RESOURCE_TYPES.has(req.resourceType())) {
       return route.abort('blockedbyclient');
     }
     const reqUrl = req.url();
@@ -40,6 +68,9 @@ async function createSafeContext(browser, viewport, isMobile = false, hostCache 
     }
     try {
       const parsed = new URL(reqUrl);
+      if (isBlockedTrackerHost(parsed.hostname)) {
+        return route.abort('blockedbyclient');
+      }
       const cacheKey = `${parsed.protocol}//${parsed.hostname}`;
       if (hostCache.has(cacheKey)) {
         return hostCache.get(cacheKey) ? route.continue() : route.abort('blockedbyclient');
@@ -146,12 +177,15 @@ async function inspectDesktopDom(page) {
     // Broken grid / overlapping siblings or clipped blocks
     let brokenGridLayouts = 0;
     let improperAlignmentCount = 0;
-    const gridContainers = Array.from(document.querySelectorAll('*'))
+    const gridContainers = Array.from(
+      document.querySelectorAll('header, nav, main, section, article, div, ul, footer')
+    )
+      .slice(0, 150)
       .filter((el) => {
         const d = getComputedStyle(el).display;
         return d === 'grid' || d === 'flex';
       })
-      .slice(0, 40);
+      .slice(0, 35);
 
     for (const container of gridContainers) {
       const cRect = container.getBoundingClientRect();
@@ -391,7 +425,7 @@ export async function captureAndInspectSite(auditId, site) {
   const safeUrl = await assertSafePublicUrl(site.url);
   const hostCache = new Map();
   const linkCache = new Map();
-  const browser = await launchChromiumBrowser();
+  const minimalScreenshots = process.env.RENDER === 'true';
 
   let desktopResult;
   let desktopBuffer = null;
@@ -402,17 +436,17 @@ export async function captureAndInspectSite(auditId, site) {
   let mobileResult;
   let mobileBuffer = null;
   let smallMobileBuffer = null;
-  let desktopUploadPromise = Promise.resolve([null, null, null, null]);
 
+  // =========================================================================
+  // 1. INDEPENDENT DESKTOP AUDIT (1440x900) + Laptop (1024x768) + Tablet (768x1024)
+  // =========================================================================
+  let desktopJsErrors = 0;
+  let desktopFailedRequests = 0;
+
+  console.log(`[Playwright] Desktop capture start: ${safeUrl}`);
+  const desktopBrowser = await launchChromiumBrowser();
   try {
-    // =========================================================================
-    // 1. INDEPENDENT DESKTOP AUDIT (1440x900) + Laptop (1024x768) + Tablet (768x1024)
-    // =========================================================================
-    let desktopJsErrors = 0;
-    let desktopFailedRequests = 0;
-
-    console.log(`[Playwright] Desktop capture start: ${safeUrl}`);
-    const desktopCtx = await createSafeContext(browser, VIEWPORTS.desktop, false, hostCache);
+    const desktopCtx = await createSafeContext(desktopBrowser, VIEWPORTS.desktop, false, hostCache);
     try {
         const desktopPage = await desktopCtx.newPage();
         desktopPage.setDefaultTimeout(env.browserTimeoutMs);
@@ -432,11 +466,13 @@ export async function captureAndInspectSite(auditId, site) {
         const pageLoadFailed = !response || response.status() >= 400;
 
         desktopBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
-        const desktopScrollHeight = await desktopPage.evaluate(() => document.documentElement?.scrollHeight || 900);
-        fullPageBuffer =
-        desktopScrollHeight <= 2400
-          ? await desktopPage.screenshot({ type: 'png', fullPage: true }).catch(() => null)
-          : desktopBuffer;
+        if (!minimalScreenshots) {
+          const desktopScrollHeight = await desktopPage.evaluate(() => document.documentElement?.scrollHeight || 900);
+          fullPageBuffer =
+            desktopScrollHeight <= 2400
+              ? await desktopPage.screenshot({ type: 'png', fullPage: true }).catch(() => null)
+              : desktopBuffer;
+        }
 
         const dom = await inspectDesktopDom(desktopPage);
         const desktopVitals = await collectVitalsFromPage(desktopPage, 'desktop', loadingTimeMs);
@@ -449,13 +485,17 @@ export async function captureAndInspectSite(auditId, site) {
         await desktopPage.setViewportSize(VIEWPORTS.laptop);
         await desktopPage.waitForTimeout(80);
         const laptopOverflowPx = await measureViewportOverflow(desktopPage);
-        laptopBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
+        if (!minimalScreenshots) {
+          laptopBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
+        }
 
         // Tablet viewport check (768x1024)
         await desktopPage.setViewportSize(VIEWPORTS.tablet);
         await desktopPage.waitForTimeout(80);
         const tabletOverflowPx = await measureViewportOverflow(desktopPage);
-        tabletBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
+        if (!minimalScreenshots) {
+          tabletBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
+        }
 
         const desktopIssues = [];
         if (dom.horizontalOverflowPx > 0) desktopIssues.push(`Horizontal overflow (${dom.horizontalOverflowPx}px)`);
@@ -580,43 +620,47 @@ export async function captureAndInspectSite(auditId, site) {
           error: err.message,
           issues: [`Desktop audit failed: ${err.message}`],
         };
-      } finally {
-        await desktopCtx.close();
-      }
-      console.log(`[Playwright] Desktop capture done: ${safeUrl}`);
+    } finally {
+      await desktopCtx.close();
+    }
+  } finally {
+    await desktopBrowser.close();
+  }
+  console.log(`[Playwright] Desktop capture done: ${safeUrl}`);
 
-      // Upload desktop PNGs concurrently while mobile capture runs
-      const fullPageUploadBuf = fullPageBuffer;
-      const tabletUploadBuf = tabletBuffer;
-      const laptopUploadBuf = laptopBuffer;
-      fullPageBuffer = null;
-      tabletBuffer = null;
-      laptopBuffer = null;
+  // Close desktop browser & upload desktop PNGs BEFORE starting mobile browser so RAM never overlaps on 512MB hosts
+  const [desktopUrl, uploadedFullPageUrl, uploadedTabletUrl, uploadedLaptopUrl] = await Promise.all([
+    desktopBuffer
+      ? auditRepository.uploadScreenshot(auditId, site.slot, 'desktop-1440.png', desktopBuffer)
+      : null,
+    fullPageBuffer
+      ? auditRepository.uploadScreenshot(auditId, site.slot, 'full-page.png', fullPageBuffer)
+      : null,
+    tabletBuffer
+      ? auditRepository.uploadScreenshot(auditId, site.slot, 'tablet-768.png', tabletBuffer)
+      : null,
+    laptopBuffer
+      ? auditRepository.uploadScreenshot(auditId, site.slot, 'laptop-1024.png', laptopBuffer)
+      : null,
+  ]);
+  const fullPageUrl = uploadedFullPageUrl || desktopUrl;
+  const tabletUrl = uploadedTabletUrl || desktopUrl;
+  const laptopUrl = uploadedLaptopUrl || desktopUrl;
+  fullPageBuffer = null;
+  tabletBuffer = null;
+  laptopBuffer = null;
 
-      desktopUploadPromise = Promise.all([
-        desktopBuffer
-          ? auditRepository.uploadScreenshot(auditId, site.slot, 'desktop-1440.png', desktopBuffer)
-          : null,
-        fullPageUploadBuf
-          ? auditRepository.uploadScreenshot(auditId, site.slot, 'full-page.png', fullPageUploadBuf)
-          : null,
-        tabletUploadBuf
-          ? auditRepository.uploadScreenshot(auditId, site.slot, 'tablet-768.png', tabletUploadBuf)
-          : null,
-        laptopUploadBuf
-          ? auditRepository.uploadScreenshot(auditId, site.slot, 'laptop-1024.png', laptopUploadBuf)
-          : null,
-      ]);
+  // =========================================================================
+  // 2. INDEPENDENT MOBILE AUDIT (390x844) + Small Mobile (360x800)
+  // =========================================================================
+  let mobileJsErrors = 0;
+  let mobileFailedRequests = 0;
 
-      // =========================================================================
-      // 2. INDEPENDENT MOBILE AUDIT (390x844) + Small Mobile (360x800)
-      // =========================================================================
-      let mobileJsErrors = 0;
-      let mobileFailedRequests = 0;
-
-      console.log(`[Playwright] Mobile capture start: ${safeUrl}`);
-      const mobileCtx = await createSafeContext(browser, VIEWPORTS.mobile, true, hostCache);
-      try {
+  console.log(`[Playwright] Mobile capture start: ${safeUrl}`);
+  const mobileBrowser = await launchChromiumBrowser();
+  try {
+    const mobileCtx = await createSafeContext(mobileBrowser, VIEWPORTS.mobile, true, hostCache);
+    try {
         const mobilePage = await mobileCtx.newPage();
         mobilePage.setDefaultTimeout(env.browserTimeoutMs);
         await installVitalsObserver(mobilePage);
@@ -647,7 +691,9 @@ export async function captureAndInspectSite(auditId, site) {
         await mobilePage.setViewportSize(VIEWPORTS.smallMobile);
         await mobilePage.waitForTimeout(80);
         const smallMobileOverflowPx = await measureViewportOverflow(mobilePage);
-        smallMobileBuffer = await mobilePage.screenshot({ type: 'png', fullPage: false });
+        if (!minimalScreenshots) {
+          smallMobileBuffer = await mobilePage.screenshot({ type: 'png', fullPage: false });
+        }
 
         const mobileIssues = [];
         if (dom.horizontalOverflowPx > 0 || smallMobileOverflowPx > 0) {
@@ -778,26 +824,24 @@ export async function captureAndInspectSite(auditId, site) {
           error: err.message,
           issues: [`Mobile audit failed: ${err.message}`],
         };
-      } finally {
-        await mobileCtx.close();
-      }
-      console.log(`[Playwright] Mobile capture done: ${safeUrl}`);
     } finally {
-      await browser.close();
+      await mobileCtx.close();
     }
+  } finally {
+    await mobileBrowser.close();
+  }
+  console.log(`[Playwright] Mobile capture done: ${safeUrl}`);
 
-    const [[desktopUrl, fullPageUrl, tabletUrl, laptopUrl], [mobileUrl, smallMobileUrl]] = await Promise.all([
-      desktopUploadPromise,
-      Promise.all([
-        mobileBuffer
-          ? auditRepository.uploadScreenshot(auditId, site.slot, 'mobile-390.png', mobileBuffer)
-          : null,
-        smallMobileBuffer
-          ? auditRepository.uploadScreenshot(auditId, site.slot, 'mobile-360.png', smallMobileBuffer)
-          : null,
-      ]),
-    ]);
-    smallMobileBuffer = null;
+  const [mobileUrl, uploadedSmallMobileUrl] = await Promise.all([
+    mobileBuffer
+      ? auditRepository.uploadScreenshot(auditId, site.slot, 'mobile-390.png', mobileBuffer)
+      : null,
+    smallMobileBuffer
+      ? auditRepository.uploadScreenshot(auditId, site.slot, 'mobile-360.png', smallMobileBuffer)
+      : null,
+  ]);
+  const smallMobileUrl = uploadedSmallMobileUrl || mobileUrl;
+  smallMobileBuffer = null;
 
         return {
           screenshots: {

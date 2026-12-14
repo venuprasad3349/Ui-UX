@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Trash2, Play, ShieldCheck, AlertTriangle, Loader2, SlidersHorizontal } from 'lucide-react';
+import { Plus, Trash2, Play, AlertTriangle, Loader2, SlidersHorizontal } from 'lucide-react';
 import { PageHeader } from '../components/layout/PageHeader';
 import { LoadingBanner } from '../components/common/LoadingView';
 import { validatePublicUrl } from '../utils/urlValidation';
@@ -12,9 +12,19 @@ const SLOTS = ['A', 'B', 'C', 'D', 'E'];
 const buildEntries = (count) =>
   SLOTS.slice(0, count).map((slot) => ({
     slot,
-    developerLabel: '',
     url: '',
   }));
+
+function deriveSiteLabel(normalizedUrl) {
+  try {
+    const parsed = new URL(normalizedUrl);
+    const host = parsed.hostname.replace(/^www\./i, '');
+    const path = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '';
+    return path && path.length <= 24 ? `${host}${path}` : host;
+  } catch {
+    return normalizedUrl;
+  }
+}
 
 export function NewAuditPage() {
   const navigate = useNavigate();
@@ -37,10 +47,7 @@ export function NewAuditPage() {
   const handleAddWebsite = () => {
     if (entries.length >= 5) return;
     const nextSlot = SLOTS[entries.length];
-    setEntries((prev) => [
-      ...prev,
-      { slot: nextSlot, developerLabel: '', url: '' },
-    ]);
+    setEntries((prev) => [...prev, { slot: nextSlot, url: '' }]);
   };
 
   const handleRemoveWebsite = (index) => {
@@ -60,10 +67,6 @@ export function NewAuditPage() {
     const normalizedEntries = [];
 
     entries.forEach((entry, idx) => {
-      if (!entry.developerLabel.trim()) {
-        nextErrors[idx] = 'Developer label is required.';
-        return;
-      }
       const res = validatePublicUrl(entry.url);
       if (!res.valid) {
         nextErrors[idx] = res.error;
@@ -76,7 +79,7 @@ export function NewAuditPage() {
       seenUrls.add(res.normalizedUrl);
       normalizedEntries.push({
         slot: entry.slot,
-        developerLabel: entry.developerLabel.trim(),
+        developerLabel: deriveSiteLabel(res.normalizedUrl),
         url: res.normalizedUrl,
       });
     });
@@ -132,8 +135,8 @@ export function NewAuditPage() {
   return (
     <div>
       <PageHeader
-        title="Website URL Input"
-        subtitle="Audit 1 website standalone or evaluate up to 5 developer websites (A–E) across 8 weighted UI/UX parameters."
+        title="New Audit"
+        subtitle="Enter a website URL to audit, or add up to 5 sites to compare."
         actions={
           <button
             type="button"
@@ -148,13 +151,13 @@ export function NewAuditPage() {
         }
       />
 
-      <form onSubmit={handleStartAnalysis} className="space-y-6">
+      <form onSubmit={handleStartAnalysis} className="space-y-5">
         {/* Active Parameters Banner */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.08] bg-white px-5 py-3.5 text-xs shadow-card dark:border-white/[0.12] dark:bg-[#1d1d1f]">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
               <SlidersHorizontal className="h-3.5 w-3.5 text-[#0071e3] dark:text-[#2997ff]" />
-              Active Criteria ({enabledCount}/8):
+              Criteria ({enabledCount}/8):
             </span>
             {activeParameters.map((p) => (
               <span
@@ -172,7 +175,7 @@ export function NewAuditPage() {
             to="/settings"
             className="rounded-full border border-black/[0.1] px-3 py-1 text-[11px] font-semibold text-[#0071e3] hover:bg-[#0071e3]/10 dark:border-white/[0.14] dark:text-[#2997ff]"
           >
-            Adjust Parameters →
+            Configure →
           </Link>
         </div>
 
@@ -187,17 +190,14 @@ export function NewAuditPage() {
                   : 'border-black/[0.08] dark:border-white/[0.12]'
               }`}
             >
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#1d1d1f] text-xs font-bold text-white dark:bg-[#0071e3]">
                     {entry.slot}
                   </span>
-                  <div>
-                    <h3 className="text-sm font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
-                      Website {entry.slot} – Developer {entry.slot} URL
-                    </h3>
-                    <p className="text-[11px] text-[#0000008f] dark:text-[#f5f5f7]/55">8-parameter UI/UX &amp; Core Web Vitals audit</p>
-                  </div>
+                  <h3 className="text-sm font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
+                    Website {entry.slot}
+                  </h3>
                 </div>
 
                 {entries.length > 1 && (
@@ -213,32 +213,17 @@ export function NewAuditPage() {
                 )}
               </div>
 
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#1d1d1f] dark:text-[#f5f5f7]/80">
-                    Developer Label
-                  </label>
-                  <input
-                    type="text"
-                    value={entry.developerLabel}
-                    onChange={(e) => handleFieldChange(idx, 'developerLabel', e.target.value)}
-                    placeholder={`Enter developer name (e.g. Developer ${entry.slot})`}
-                    className="mt-1 w-full rounded-xl border border-black/[0.1] bg-[rgb(245,245,247)] px-3 py-2 text-sm text-[#1d1d1f] focus:border-[#0071e3] focus:bg-white focus:outline-none dark:border-white/[0.14] dark:bg-black/60 dark:text-[#f5f5f7] dark:focus:bg-[#141416]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[#1d1d1f] dark:text-[#f5f5f7]/80">
-                    Public Website URL
-                  </label>
-                  <input
-                    type="text"
-                    value={entry.url}
-                    onChange={(e) => handleFieldChange(idx, 'url', e.target.value)}
-                    placeholder="https://example.com"
-                    className="mt-1 w-full rounded-xl border border-black/[0.1] bg-[rgb(245,245,247)] px-3 py-2 font-mono text-xs text-[#1d1d1f] focus:border-[#0071e3] focus:bg-white focus:outline-none dark:border-white/[0.14] dark:bg-black/60 dark:text-[#f5f5f7] dark:focus:bg-[#141416]"
-                  />
-                </div>
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-[#0000008f] dark:text-[#f5f5f7]/70">
+                  Website URL
+                </label>
+                <input
+                  type="text"
+                  value={entry.url}
+                  onChange={(e) => handleFieldChange(idx, 'url', e.target.value)}
+                  placeholder="https://example.com"
+                  className="w-full rounded-xl border border-black/[0.1] bg-[rgb(245,245,247)] px-3.5 py-2.5 font-mono text-xs text-[#1d1d1f] focus:border-[#0071e3] focus:bg-white focus:outline-none dark:border-white/[0.14] dark:bg-black/60 dark:text-[#f5f5f7] dark:focus:bg-[#141416]"
+                />
 
                 {errors[idx] && (
                   <p className="flex items-center gap-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
@@ -257,21 +242,14 @@ export function NewAuditPage() {
           </div>
         )}
 
-        <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-black/[0.08] bg-white p-5 shadow-card dark:border-white/[0.12] dark:bg-[#1d1d1f] sm:flex-row sm:items-center">
-          <div className="flex items-center gap-2.5 text-xs text-[#0000008f] dark:text-[#f5f5f7]/65">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />
-            <span>
-              SSRF guard active: localhost, internal networks, and private IP ranges are automatically blocked.
-            </span>
-          </div>
-
+        <div className={`flex items-center justify-end ${entries.length === 1 ? 'max-w-2xl' : ''}`}>
           <button
             type="submit"
             disabled={submitting}
             className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#1d1d1f] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-black disabled:opacity-60 dark:bg-[#0071e3] dark:hover:bg-[#0077ed] sm:w-auto"
           >
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-            {submitting ? 'Running 8-Parameter Audit...' : 'Start Analysis'}
+            {submitting ? 'Running Audit...' : 'Start Analysis'}
           </button>
         </div>
 
