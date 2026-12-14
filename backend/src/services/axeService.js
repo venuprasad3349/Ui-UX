@@ -8,45 +8,8 @@ const DESKTOP_UA =
 const MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
-export async function runAxeAccessibilityAudit(rawUrl, device = 'desktop') {
-  const safeUrl = await assertSafePublicUrl(rawUrl);
-  const isMobile = device === 'mobile';
-  const browser = await launchChromiumBrowser();
-  const hostCache = new Map();
-
+export async function analyzeAxeOnPage(page, device = 'desktop') {
   try {
-    const context = await browser.newContext({
-      viewport: isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
-      isMobile,
-      hasTouch: isMobile,
-      deviceScaleFactor: isMobile ? 2 : 1,
-      userAgent: isMobile ? MOBILE_UA : DESKTOP_UA,
-    });
-    await context.route('**/*', async (route) => {
-      const reqUrl = route.request().url();
-      if (reqUrl.startsWith('data:') || reqUrl.startsWith('blob:') || reqUrl === 'about:blank') {
-        return route.continue();
-      }
-      try {
-        const parsed = new URL(reqUrl);
-        const key = `${parsed.protocol}//${parsed.hostname}`;
-        if (hostCache.has(key)) {
-          return hostCache.get(key) ? route.continue() : route.abort('blockedbyclient');
-        }
-        await assertSafePublicUrl(reqUrl);
-        hostCache.set(key, true);
-        return route.continue();
-      } catch {
-        return route.abort('blockedbyclient');
-      }
-    });
-
-    const page = await context.newPage();
-    page.setDefaultTimeout(env.browserTimeoutMs);
-    await page.goto(safeUrl, { waitUntil: 'domcontentloaded', timeout: env.browserTimeoutMs });
-    await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
-    await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
-
     const results = await new AxeBuilder({ page }).analyze();
     const violations = results.violations || [];
 
@@ -83,6 +46,62 @@ export async function runAxeAccessibilityAudit(rawUrl, device = 'desktop') {
         description: v.help || v.description,
       })),
     };
+  } catch (err) {
+    return {
+      tested: false,
+      device,
+      accessibilityScore: null,
+      violationsCount: 0,
+      contrastIssues: 0,
+      missingLabels: 0,
+      missingAltText: 0,
+      keyboardIssues: 0,
+      topViolations: [],
+      error: `axe-core ${device} audit failed: ${err.message}`,
+    };
+  }
+}
+
+export async function runAxeAccessibilityAudit(rawUrl, device = 'desktop') {
+  const safeUrl = await assertSafePublicUrl(rawUrl);
+  const isMobile = device === 'mobile';
+  const browser = await launchChromiumBrowser();
+  const hostCache = new Map();
+
+  try {
+    const context = await browser.newContext({
+      viewport: isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+      isMobile,
+      hasTouch: isMobile,
+      deviceScaleFactor: isMobile ? 2 : 1,
+      userAgent: isMobile ? MOBILE_UA : DESKTOP_UA,
+    });
+    await context.route('**/*', async (route) => {
+      const reqUrl = route.request().url();
+      if (reqUrl.startsWith('data:') || reqUrl.startsWith('blob:') || reqUrl === 'about:blank') {
+        return route.continue();
+      }
+      try {
+        const parsed = new URL(reqUrl);
+        const key = `${parsed.protocol}//${parsed.hostname}`;
+        if (hostCache.has(key)) {
+          return hostCache.get(key) ? route.continue() : route.abort('blockedbyclient');
+        }
+        await assertSafePublicUrl(reqUrl);
+        hostCache.set(key, true);
+        return route.continue();
+      } catch {
+        return route.abort('blockedbyclient');
+      }
+    });
+
+    const page = await context.newPage();
+    page.setDefaultTimeout(env.browserTimeoutMs);
+    await page.goto(safeUrl, { waitUntil: 'domcontentloaded', timeout: env.browserTimeoutMs });
+    await page.waitForLoadState('load', { timeout: 7000 }).catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
+
+    return await analyzeAxeOnPage(page, device);
   } catch (err) {
     return {
       tested: false,

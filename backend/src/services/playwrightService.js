@@ -2,6 +2,8 @@ import { env } from '../config/env.js';
 import { assertSafePublicUrl } from '../security/urlGuard.js';
 import { auditRepository } from '../db/auditRepository.js';
 import { launchChromiumBrowser } from './browserLauncher.js';
+import { installVitalsObserver, collectVitalsFromPage } from './lighthouseService.js';
+import { analyzeAxeOnPage } from './axeService.js';
 
 export const VIEWPORTS = {
   desktop: { width: 1440, height: 900 },
@@ -65,9 +67,9 @@ async function navigateAndSettle(page, url) {
     waitUntil: 'domcontentloaded',
     timeout: env.browserTimeoutMs,
   });
-  await page.waitForLoadState('load', { timeout: 10000 }).catch(() => { });
-  await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => { });
-  await page.waitForTimeout(900);
+  await page.waitForLoadState('load', { timeout: 7000 }).catch(() => { });
+  await page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => { });
+  await page.waitForTimeout(300);
   const loadingTimeMs = Date.now() - start;
   return { response, loadingTimeMs };
 }
@@ -84,28 +86,24 @@ async function measureViewportOverflow(page) {
 async function sampleBrokenLinks(page) {
   const hrefs = await page.evaluate(() => {
     const anchors = Array.from(document.querySelectorAll('a[href]'));
-    return anchors
-      .map((a) => a.href)
-      .filter((h) => /^https?:\/\//i.test(h))
-      .slice(0, 6);
+    return [...new Set(anchors.map((a) => a.href).filter((h) => /^https?:\/\//i.test(h)))].slice(0, 6);
   });
 
-  let brokenLinks = 0;
-  for (const href of hrefs) {
-    try {
-      await assertSafePublicUrl(href);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
-      const res = await fetch(href, { method: 'HEAD', redirect: 'manual', signal: controller.signal });
-      clearTimeout(timer);
-      if (res.status >= 400 && res.status !== 405 && res.status !== 403) {
-        brokenLinks += 1;
+  const checks = await Promise.all(
+    hrefs.map(async (href) => {
+      try {
+        await assertSafePublicUrl(href);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        const res = await fetch(href, { method: 'HEAD', redirect: 'manual', signal: controller.signal });
+        clearTimeout(timer);
+        return res.status >= 400 && res.status !== 405 && res.status !== 403 ? 1 : 0;
+      } catch {
+        return 1;
       }
-    } catch {
-      brokenLinks += 1;
-    }
-  }
-  return brokenLinks;
+    })
+  );
+  return checks.reduce((sum, n) => sum + n, 0);
 }
 
 async function inspectDesktopDom(page) {
@@ -408,6 +406,7 @@ export async function captureAndInspectSite(auditId, site) {
       try {
         const desktopPage = await desktopCtx.newPage();
         desktopPage.setDefaultTimeout(env.browserTimeoutMs);
+        await installVitalsObserver(desktopPage);
 
         desktopPage.on('pageerror', () => {
           desktopJsErrors += 1;
@@ -430,17 +429,21 @@ export async function captureAndInspectSite(auditId, site) {
           : desktopBuffer;
 
         const dom = await inspectDesktopDom(desktopPage);
-        const brokenLinks = await sampleBrokenLinks(desktopPage);
+        const desktopVitals = await collectVitalsFromPage(desktopPage, 'desktop', loadingTimeMs);
+        const [brokenLinks, desktopAxe] = await Promise.all([
+          sampleBrokenLinks(desktopPage),
+          analyzeAxeOnPage(desktopPage, 'desktop'),
+        ]);
 
         // Laptop viewport check (1024x768)
         await desktopPage.setViewportSize(VIEWPORTS.laptop);
-        await desktopPage.waitForTimeout(350);
+        await desktopPage.waitForTimeout(200);
         const laptopOverflowPx = await measureViewportOverflow(desktopPage);
         laptopBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
 
         // Tablet viewport check (768x1024)
         await desktopPage.setViewportSize(VIEWPORTS.tablet);
-        await desktopPage.waitForTimeout(350);
+        await desktopPage.waitForTimeout(200);
         const tabletOverflowPx = await measureViewportOverflow(desktopPage);
         tabletBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
 
@@ -557,6 +560,8 @@ export async function captureAndInspectSite(auditId, site) {
             pageLoadFailed,
             stabilityScore,
           },
+          lighthouse: desktopVitals,
+          axe: desktopAxe,
         };
       } catch (err) {
         desktopResult = {
@@ -608,6 +613,7 @@ export async function captureAndInspectSite(auditId, site) {
       try {
         const mobilePage = await mobileCtx.newPage();
         mobilePage.setDefaultTimeout(env.browserTimeoutMs);
+        await installVitalsObserver(mobilePage);
 
         mobilePage.on('pageerror', () => {
           mobileJsErrors += 1;
@@ -624,12 +630,16 @@ export async function captureAndInspectSite(auditId, site) {
 
         mobileBuffer = await mobilePage.screenshot({ type: 'png', fullPage: false });
         const dom = await inspectMobileDom(mobilePage);
-        const brokenLinks = await sampleBrokenLinks(mobilePage);
+        const mobileVitals = await collectVitalsFromPage(mobilePage, 'mobile', loadingTimeMs);
+        const [brokenLinks, mobileAxe] = await Promise.all([
+          sampleBrokenLinks(mobilePage),
+          analyzeAxeOnPage(mobilePage, 'mobile'),
+        ]);
         const touchCheck = await testMobileTouchInteraction(mobilePage);
 
         // Small mobile viewport check (360x800)
         await mobilePage.setViewportSize(VIEWPORTS.smallMobile);
-        await mobilePage.waitForTimeout(350);
+        await mobilePage.waitForTimeout(200);
         const smallMobileOverflowPx = await measureViewportOverflow(mobilePage);
         smallMobileBuffer = await mobilePage.screenshot({ type: 'png', fullPage: false });
 
@@ -752,6 +762,8 @@ export async function captureAndInspectSite(auditId, site) {
             pageLoadFailed,
             stabilityScore,
           },
+          lighthouse: mobileVitals,
+          axe: mobileAxe,
         };
       } catch (err) {
         mobileResult = {

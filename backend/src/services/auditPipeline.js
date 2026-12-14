@@ -75,25 +75,47 @@ export async function runAnalyzePipeline(auditId, overrideConfig = null) {
           currentMetrics.tablet = captureRes.tablet;
         }
 
-        // Run sequentially so only one Chromium instance is active at a time on memory-constrained hosts
-        console.log(`[Analyze] Lighthouse start: ${site.url}`);
-        const lhResults = await runLighthouseAudit(site.url);
-        console.log(`[Analyze] Axe desktop start: ${site.url}`);
-        const desktopAxe = await runAxeAccessibilityAudit(site.url, 'desktop');
-        console.log(`[Analyze] Axe mobile start: ${site.url}`);
-        const mobileAxe = await runAxeAccessibilityAudit(site.url, 'mobile');
+        const needFullLighthouse =
+          process.env.LIGHTHOUSE_MODE === 'full' && process.env.RENDER !== 'true';
+        const hasDesktopVitals =
+          currentMetrics.desktop?.lighthouse?.tested &&
+          (!needFullLighthouse || currentMetrics.desktop.lighthouse.source !== 'playwright-vitals');
+        const hasMobileVitals =
+          currentMetrics.mobile?.lighthouse?.tested &&
+          (!needFullLighthouse || currentMetrics.mobile.lighthouse.source !== 'playwright-vitals');
+
+        let desktopLighthouse = currentMetrics.desktop?.lighthouse;
+        let mobileLighthouse = currentMetrics.mobile?.lighthouse;
+        if (!hasDesktopVitals || !hasMobileVitals) {
+          console.log(`[Analyze] Lighthouse start: ${site.url}`);
+          const lhResults = await runLighthouseAudit(site.url);
+          desktopLighthouse = lhResults.desktop;
+          mobileLighthouse = lhResults.mobile;
+        }
+
+        let desktopAxe = currentMetrics.desktop?.axe;
+        if (!desktopAxe?.tested) {
+          console.log(`[Analyze] Axe desktop start: ${site.url}`);
+          desktopAxe = await runAxeAccessibilityAudit(site.url, 'desktop');
+        }
+
+        let mobileAxe = currentMetrics.mobile?.axe;
+        if (!mobileAxe?.tested) {
+          console.log(`[Analyze] Axe mobile start: ${site.url}`);
+          mobileAxe = await runAxeAccessibilityAudit(site.url, 'mobile');
+        }
         console.log(`[Analyze] Vision/Scoring start: ${site.url}`);
 
         currentMetrics = {
           ...currentMetrics,
           desktop: {
             ...(currentMetrics.desktop || {}),
-            lighthouse: lhResults.desktop,
+            lighthouse: desktopLighthouse,
             axe: desktopAxe,
           },
           mobile: {
             ...(currentMetrics.mobile || {}),
-            lighthouse: lhResults.mobile,
+            lighthouse: mobileLighthouse,
             axe: mobileAxe,
           },
         };
