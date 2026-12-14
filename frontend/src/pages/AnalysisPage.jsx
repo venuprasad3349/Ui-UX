@@ -238,17 +238,17 @@ export function AnalysisPage() {
                   <div className="space-y-1.5 rounded-xl bg-[rgb(245,245,247)] p-3 text-xs dark:bg-black/60">
                     {isMobile ? (
                       <>
-                        <div className="flex justify-between"><span className="text-[#0000008f]">Overflow @390 / @360</span><span className="font-mono font-semibold">{resp.mobileOverflowPx ?? 0} / {resp.smallMobileOverflowPx ?? 0} px</span></div>
-                        <div className="flex justify-between"><span className="text-[#0000008f]">Small Touch Targets</span><span className="font-mono font-semibold">{nav.smallTouchTargets ?? 0}</span></div>
-                        <div className="flex justify-between"><span className="text-[#0000008f]">Small Fonts (&lt;12px)</span><span className="font-mono font-semibold">{layout.smallFontCount ?? 0}</span></div>
-                        <div className="flex justify-between"><span className="text-[#0000008f]">Overlapping Controls</span><span className="font-mono font-semibold">{layout.overlappingComponents ?? 0}</span></div>
+                        <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Overflow @390 / @360</span><span className="font-mono font-semibold">{resp.mobileOverflowPx ?? 0} / {resp.smallMobileOverflowPx ?? 0} px</span></div>
+                        <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Small Touch Targets</span><span className="font-mono font-semibold">{nav.smallTouchTargets ?? 0}</span></div>
+                        <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Small Fonts (&lt;12px)</span><span className="font-mono font-semibold">{layout.smallFontCount ?? 0}</span></div>
+                        <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Overlapping Controls</span><span className="font-mono font-semibold">{layout.overlappingComponents ?? 0}</span></div>
                       </>
                     ) : (
                       <>
-                        <div className="flex justify-between"><span className="text-[#0000008f]">Overflow @1440 / @1024</span><span className="font-mono font-semibold">{resp.desktopOverflowPx ?? 0} / {resp.laptopOverflowPx ?? 0} px</span></div>
-                        <div className="flex justify-between"><span className="text-[#0000008f]">Broken Grids</span><span className="font-mono font-semibold">{layout.brokenGridLayouts ?? 0}</span></div>
-                        <div className="flex justify-between"><span className="text-[#0000008f]">Misaligned Items</span><span className="font-mono font-semibold">{layout.improperAlignmentCount ?? 0}</span></div>
-                        <div className="flex justify-between"><span className="text-[#0000008f]">Hierarchy Weak</span><span className="font-mono font-semibold">{layout.poorVisualHierarchy ? 'Yes' : 'No'}</span></div>
+                        <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Overflow @1440 / @1024</span><span className="font-mono font-semibold">{resp.desktopOverflowPx ?? 0} / {resp.laptopOverflowPx ?? 0} px</span></div>
+                        <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Broken Grids</span><span className="font-mono font-semibold">{layout.brokenGridLayouts ?? 0}</span></div>
+                        <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Misaligned Items</span><span className="font-mono font-semibold">{layout.improperAlignmentCount ?? 0}</span></div>
+                        <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Hierarchy Weak</span><span className="font-mono font-semibold">{layout.poorVisualHierarchy ? 'Yes' : 'No'}</span></div>
                       </>
                     )}
                   </div>
@@ -259,10 +259,10 @@ export function AnalysisPage() {
                     Stability (5%)
                   </h4>
                   <div className="space-y-1.5 rounded-xl bg-[rgb(245,245,247)] p-3 text-xs dark:bg-black/60">
-                    <div className="flex justify-between"><span className="text-[#0000008f]">JS Errors</span><span className="font-mono font-semibold">{stab.jsErrors ?? 0}</span></div>
-                    <div className="flex justify-between"><span className="text-[#0000008f]">Broken Images</span><span className="font-mono font-semibold">{stab.brokenImages ?? 0}</span></div>
-                    <div className="flex justify-between"><span className="text-[#0000008f]">Failed Requests</span><span className="font-mono font-semibold">{stab.failedRequests ?? 0}</span></div>
-                    <div className="flex justify-between"><span className="text-[#0000008f]">Load Time</span><span className="font-mono font-semibold">{metrics.loadingTimeMs ?? '—'} ms</span></div>
+                    <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">JS Errors</span><span className="font-mono font-semibold">{stab.jsErrors ?? 0}</span></div>
+                    <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Broken Images</span><span className="font-mono font-semibold">{stab.brokenImages ?? 0}</span></div>
+                    <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Failed Requests</span><span className="font-mono font-semibold">{stab.failedRequests ?? 0}</span></div>
+                    <div className="flex justify-between"><span className="text-[#0000008f] dark:text-[#f5f5f7]/65">Load Time</span><span className="font-mono font-semibold">{metrics.loadingTimeMs ?? '—'} ms</span></div>
                   </div>
                 </div>
               </div>

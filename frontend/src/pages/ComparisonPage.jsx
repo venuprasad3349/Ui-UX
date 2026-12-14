@@ -423,7 +423,7 @@ export function ComparisonPage() {
                         {tabletImg ? (
                           <img src={tabletImg} alt={`${site.developerLabel} tablet`} className="h-44 w-full rounded-lg object-cover object-top" />
                         ) : (
-                          <div className="flex h-44 items-center justify-center text-xs text-[#0000008f]">Not Tested</div>
+                          <div className="flex h-44 items-center justify-center text-xs text-[#0000008f] dark:text-[#f5f5f7]/60">Not Tested</div>
                         )}
                       </div>
                       <div className="rounded-xl bg-[rgb(245,245,247)] p-2.5 dark:bg-black/50">
@@ -433,7 +433,7 @@ export function ComparisonPage() {
                         {laptopImg ? (
                           <img src={laptopImg} alt={`${site.developerLabel} laptop`} className="h-44 w-full rounded-lg object-cover object-top" />
                         ) : (
-                          <div className="flex h-44 items-center justify-center text-xs text-[#0000008f]">Not Tested</div>
+                          <div className="flex h-44 items-center justify-center text-xs text-[#0000008f] dark:text-[#f5f5f7]/60">Not Tested</div>
                         )}
                       </div>
                     </div>
@@ -478,7 +478,7 @@ export function ComparisonPage() {
                           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
                             <Monitor className="h-3.5 w-3.5" /> Desktop Issues &amp; Telemetry
                           </span>
-                          <span className="font-mono text-[11px] text-[#0000008f]">
+                          <span className="font-mono text-[11px] text-[#0000008f] dark:text-[#f5f5f7]/65">
                             LCP: {d.lighthouse?.lcpMs ?? 'Not Tested'}ms • TBT: {d.lighthouse?.tbtMs ?? 'Not Tested'}ms
                           </span>
                         </div>
@@ -517,7 +517,7 @@ export function ComparisonPage() {
                           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
                             <Smartphone className="h-3.5 w-3.5" /> Mobile Issues &amp; Telemetry
                           </span>
-                          <span className="font-mono text-[11px] text-[#0000008f]">
+                          <span className="font-mono text-[11px] text-[#0000008f] dark:text-[#f5f5f7]/65">
                             LCP: {m.lighthouse?.lcpMs ?? 'Not Tested'}ms • TBT: {m.lighthouse?.tbtMs ?? 'Not Tested'}ms
                           </span>
                         </div>

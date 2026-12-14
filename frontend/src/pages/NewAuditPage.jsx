@@ -19,8 +19,7 @@ const buildEntries = (count) =>
 export function NewAuditPage() {
   const navigate = useNavigate();
   const { activeParameters, enabledCount, settings, evaluationConfig } = useEvaluationSettings();
-  const [title, setTitle] = useState('UI/UX Benchmark Comparison');
-  const [entries, setEntries] = useState(() => buildEntries(5));
+  const [entries, setEntries] = useState(() => buildEntries(1));
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -32,31 +31,6 @@ export function NewAuditPage() {
       const next = { ...prev };
       delete next[index];
       return next;
-    });
-  };
-
-  const handleModeChange = (targetCount) => {
-    setErrors({});
-    setEntries((prev) => {
-      if (targetCount === 1) {
-        return [
-          {
-            slot: 'A',
-            developerLabel: prev[0]?.developerLabel || '',
-            url: prev[0]?.url || '',
-          },
-        ];
-      }
-      return SLOTS.slice(0, targetCount).map((slot, idx) => ({
-        slot,
-        developerLabel: prev[idx]?.developerLabel || '',
-        url: prev[idx]?.url || '',
-      }));
-    });
-    setTitle((prev) => {
-      if (targetCount === 1 && prev === 'UI/UX Benchmark Comparison') return 'Single Website UI/UX Audit';
-      if (targetCount > 1 && prev === 'Single Website UI/UX Audit') return 'UI/UX Benchmark Comparison';
-      return prev;
     });
   };
 
@@ -120,21 +94,18 @@ export function NewAuditPage() {
     setSubmitting(true);
     try {
       setPipelineStage('Submitting URLs & validating SSRF policy...');
+      const autoTitle =
+        normalizedEntries.length === 1
+          ? `${normalizedEntries[0].developerLabel} UI/UX Audit`
+          : `Comparison: ${normalizedEntries.map((s) => s.developerLabel).join(' vs ')}`;
       const created = await auditsApi.createAudit({
-        title: title.trim() || (normalizedEntries.length === 1 ? 'Single Website UI/UX Audit' : 'UI/UX Benchmark Comparison'),
+        title: autoTitle.slice(0, 120),
         sites: normalizedEntries,
         evaluationConfig,
       });
       const auditId = created?.audit?.id || created?.id;
 
-      setPipelineStage('Capturing 1440px desktop, 390px mobile, 768px tablet & 360px small-mobile screenshots...');
-      await auditsApi.captureScreenshots(auditId, (progressAudit) => {
-        const done = (progressAudit?.sites || []).filter((s) => s.status === 'captured').length;
-        const total = (progressAudit?.sites || []).length;
-        setPipelineStage(`Capturing screenshots (${done}/${total} sites captured)...`);
-      });
-
-      setPipelineStage('Running independent Desktop & Mobile Lighthouse, axe-core, and Vision AI audits...');
+      setPipelineStage('Capturing screenshots and running Desktop & Mobile UI/UX audit...');
       await auditsApi.runAnalysis(
         auditId,
         (progressAudit) => {
@@ -143,7 +114,7 @@ export function NewAuditPage() {
           ).length;
           const total = (progressAudit?.sites || []).length;
           setPipelineStage(
-            `Analyzing Desktop & Mobile performance, accessibility & UX (${done}/${total} sites completed)...`
+            `Auditing Desktop & Mobile performance, accessibility & UX (${done}/${total} sites completed)...`
           );
         },
         evaluationConfig
@@ -164,76 +135,20 @@ export function NewAuditPage() {
         title="Website URL Input"
         subtitle="Audit 1 website standalone or evaluate up to 5 developer websites (A–E) across 8 weighted UI/UX parameters."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-full border border-black/[0.1] bg-white p-1 dark:border-white/[0.14] dark:bg-[#1d1d1f]">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleModeChange(1)}
-                className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                  entries.length === 1
-                    ? 'bg-[#1d1d1f] text-white dark:bg-[#0071e3]'
-                    : 'text-[#0000008f] hover:text-[#1d1d1f] dark:text-[#f5f5f7]/65 dark:hover:text-[#f5f5f7]'
-                }`}
-              >
-                Single (1)
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleModeChange(entries.length >= 2 && entries.length < 5 ? entries.length : 4)}
-                className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                  entries.length >= 2 && entries.length <= 4
-                    ? 'bg-[#1d1d1f] text-white dark:bg-[#0071e3]'
-                    : 'text-[#0000008f] hover:text-[#1d1d1f] dark:text-[#f5f5f7]/65 dark:hover:text-[#f5f5f7]'
-                }`}
-              >
-                Compare (2–4)
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleModeChange(5)}
-                className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                  entries.length === 5
-                    ? 'bg-[#1d1d1f] text-white dark:bg-[#0071e3]'
-                    : 'text-[#0000008f] hover:text-[#1d1d1f] dark:text-[#f5f5f7]/65 dark:hover:text-[#f5f5f7]'
-                }`}
-              >
-                All 5 (A–E)
-              </button>
-            </div>
-
-            {entries.length < 5 && (
-              <button
-                type="button"
-                onClick={handleAddWebsite}
-                disabled={submitting}
-                className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.1] bg-white px-3.5 py-2 text-xs font-medium text-[#1d1d1f] shadow-sm hover:bg-black/[0.04] disabled:opacity-50 dark:border-white/[0.14] dark:bg-[#1d1d1f] dark:text-[#f5f5f7] dark:hover:bg-white/[0.08]"
-              >
-                <Plus className="h-4 w-4" />
-                Add Website ({entries.length}/5)
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={handleAddWebsite}
+            disabled={submitting || entries.length >= 5}
+            title={entries.length >= 5 ? 'Maximum 5 websites (A–E)' : 'Add another website (+1)'}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-black/[0.1] bg-white px-4 py-2 text-xs font-medium text-[#1d1d1f] shadow-sm transition hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-45 dark:border-white/[0.14] dark:bg-[#1d1d1f] dark:text-[#f5f5f7] dark:hover:bg-white/[0.08]"
+          >
+            <Plus className="h-4 w-4" />
+            Add Website ({entries.length}/5)
+          </button>
         }
       />
 
       <form onSubmit={handleStartAnalysis} className="space-y-6">
-        {/* Audit Title */}
-        <div className="rounded-2xl border border-black/[0.08] bg-white p-5 shadow-card dark:border-white/[0.12] dark:bg-[#1d1d1f]">
-          <label className="block text-xs font-semibold uppercase tracking-wide text-[#0000008f] dark:text-[#f5f5f7]/60">
-            Evaluation Title
-          </label>
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g., Sprint 14 Landing Page Evaluation"
-            className="mt-2 w-full rounded-xl border border-black/[0.1] bg-[rgb(245,245,247)] px-3.5 py-2.5 text-sm text-[#1d1d1f] focus:border-[#0071e3] focus:bg-white focus:outline-none dark:border-white/[0.14] dark:bg-black/60 dark:text-[#f5f5f7] dark:focus:bg-[#141416]"
-          />
-        </div>
-
         {/* Active Parameters Banner */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.08] bg-white px-5 py-3.5 text-xs shadow-card dark:border-white/[0.12] dark:bg-[#1d1d1f]">
           <div className="flex flex-wrap items-center gap-2">

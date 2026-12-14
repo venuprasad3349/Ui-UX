@@ -60,17 +60,19 @@ export function resolveSiteWeightList(sites = [], mode = 'overall') {
     return sum + Math.max(0, raw);
   }, 0);
 
-  return filtered.map((item) => {
-    const k = item.deviceKey || item.key;
-    const raw = customWeights && customWeights[k] !== undefined ? Number(customWeights[k]) : item.percent;
-    const normalizedPct =
-      rawTotal > 0 ? Math.round((Math.max(0, raw) / rawTotal) * 1000) / 10 : Math.round((100 / filtered.length) * 10) / 10;
-    return {
-      ...item,
-      percent: normalizedPct,
-      weight: normalizedPct / 100,
-    };
-  });
+  return filtered
+    .map((item) => {
+      const k = item.deviceKey || item.key;
+      const raw = customWeights && customWeights[k] !== undefined ? Number(customWeights[k]) : item.percent;
+      const normalizedPct =
+        rawTotal > 0 ? Math.round((Math.max(0, raw) / rawTotal) * 1000) / 10 : Math.round((100 / filtered.length) * 10) / 10;
+      return {
+        ...item,
+        percent: normalizedPct,
+        weight: normalizedPct / 100,
+      };
+    })
+    .filter((item) => item.percent > 0);
 }
 
 export function getScoreTier(score) {

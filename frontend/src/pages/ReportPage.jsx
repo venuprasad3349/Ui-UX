@@ -86,7 +86,7 @@ export function ReportPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `designrank-report-${audit.id.slice(0, 8)}.pdf`;
+      a.download = `panna-design-report-${audit.id.slice(0, 8)}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();

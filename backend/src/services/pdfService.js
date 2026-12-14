@@ -6,12 +6,12 @@ export function streamAuditReportPdf(res, audit, report) {
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="designrank-report-${audit.id.slice(0, 8)}.pdf"`
+    `attachment; filename="panna-design-report-${audit.id.slice(0, 8)}.pdf"`
   );
 
   doc.pipe(res);
 
-  doc.fontSize(20).fillColor('#0f172a').text('DesignRank AI — UI/UX Evaluation Report');
+  doc.fontSize(20).fillColor('#0f172a').text('Panna Design AI — UI/UX Evaluation Report');
   doc.moveDown(0.3);
   doc.fontSize(11).fillColor('#475569').text(`Audit: ${audit.title}`);
   doc.text(`Audit ID: ${audit.id}`);

@@ -227,7 +227,6 @@ export function DashboardPage() {
             </>
           )}
         </div>
-        <span className="font-mono text-[11px] text-[#0000008f] dark:text-[#f5f5f7]/50">DB: Supabase</span>
       </div>
 
       {/* Animated Clickable KPI Cards */}

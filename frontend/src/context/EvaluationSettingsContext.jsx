@@ -151,10 +151,12 @@ export function EvaluationSettingsProvider({ children }) {
   const derived = useMemo(() => {
     const enabledList = ALL_EVALUATION_PARAMETERS.filter((p) => settings.parameters[p.key]?.enabled);
     const rawSum = enabledList.reduce((sum, p) => sum + (settings.parameters[p.key]?.weight || 0), 0);
+    const weightedList =
+      rawSum > 0 ? enabledList.filter((p) => (settings.parameters[p.key]?.weight || 0) > 0) : enabledList;
 
-    const activeParameters = enabledList.map((p) => {
+    const activeParameters = weightedList.map((p) => {
       const raw = settings.parameters[p.key]?.weight || 0;
-      const pct = rawSum > 0 ? Math.round((raw / rawSum) * 1000) / 10 : Math.round((100 / enabledList.length) * 10) / 10;
+      const pct = rawSum > 0 ? Math.round((raw / rawSum) * 1000) / 10 : Math.round((100 / weightedList.length) * 10) / 10;
       return {
         ...p,
         rawWeight: raw,
@@ -164,15 +166,15 @@ export function EvaluationSettingsProvider({ children }) {
     });
 
     const evaluationConfig = {
-      enabledParameters: enabledList.map((p) => p.key),
-      parameterWeights: Object.fromEntries(enabledList.map((p) => [p.key, settings.parameters[p.key]?.weight || 0])),
+      enabledParameters: weightedList.map((p) => p.key),
+      parameterWeights: Object.fromEntries(weightedList.map((p) => [p.key, settings.parameters[p.key]?.weight || 0])),
       desktopWeight: settings.desktopWeightPct / 100,
       mobileWeight: (100 - settings.desktopWeightPct) / 100,
     };
 
     return {
       rawSum,
-      enabledCount: enabledList.length,
+      enabledCount: weightedList.length,
       activeParameters,
       evaluationConfig,
     };

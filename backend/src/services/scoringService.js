@@ -113,24 +113,26 @@ function scoreSingleDevice(deviceMetrics = {}, deviceAi = {}, defaultWeights, de
   const layoutObj = deviceMetrics.layout || {};
   const stab = deviceMetrics.stability || {};
 
-  const visualDesign = enabledSet.has('visualDesign') ? clampNullable(deviceAi.visualDesignScore) : null;
-  const ux = enabledSet.has('ux') ? clampNullable(deviceAi.userExperienceScore) : null;
+  const isActive = (key) => enabledSet.has(key) && (weights[key] || 0) > 0;
 
-  const layout = enabledSet.has('layout')
+  const visualDesign = isActive('visualDesign') ? clampNullable(deviceAi.visualDesignScore) : null;
+  const ux = isActive('ux') ? clampNullable(deviceAi.userExperienceScore) : null;
+
+  const layout = isActive('layout')
     ? combineNullable(
         clampNullable(layoutObj.layoutConsistencyScore),
         clampNullable(deviceAi.layoutConsistencyScore),
         0.45
       )
     : null;
-  const responsiveness = enabledSet.has('responsiveness')
+  const responsiveness = isActive('responsiveness')
     ? combineNullable(
         clampNullable(resp.responsiveScore),
         clampNullable(deviceAi.responsivenessJudgmentScore),
         0.7
       )
     : null;
-  const functionality = enabledSet.has('functionality')
+  const functionality = isActive('functionality')
     ? combineNullable(
         clampNullable(nav.navigationScore),
         clampNullable(deviceAi.navigationFunctionalityScore),
@@ -138,13 +140,13 @@ function scoreSingleDevice(deviceMetrics = {}, deviceAi = {}, defaultWeights, de
       )
     : null;
 
-  const accessibility = !enabledSet.has('accessibility') || axe.tested === false
+  const accessibility = !isActive('accessibility') || axe.tested === false
     ? null
     : clampNullable(axe.accessibilityScore);
-  const performance = !enabledSet.has('performance') || lh.tested === false
+  const performance = !isActive('performance') || lh.tested === false
     ? null
     : clampNullable(lh.performanceScore);
-  const stability = enabledSet.has('stability') ? clampNullable(stab.stabilityScore) : null;
+  const stability = isActive('stability') ? clampNullable(stab.stabilityScore) : null;
 
   const rawMap = {
     visualDesign,

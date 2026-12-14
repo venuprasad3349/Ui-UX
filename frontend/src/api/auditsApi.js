@@ -29,9 +29,9 @@ export const auditsApi = {
   },
 
   async pollAuditUntilSettled(id, activeStates = ['capturing', 'analyzing'], onProgress) {
-    const maxPolls = 450; // up to ~11.25 minutes at 1.5s intervals
+    const maxPolls = 600; // up to ~10 minutes at 1s intervals
     for (let i = 0; i < maxPolls; i += 1) {
-      await sleep(1500);
+      await sleep(1000);
       const res = await this.getAudit(id);
       const audit = res?.audit || res;
       if (onProgress) onProgress(audit);
