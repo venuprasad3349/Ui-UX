@@ -1,5 +1,16 @@
 import { env } from '../config/env.js';
 
+export const PARAMETER_KEYS = [
+  'visualDesign',
+  'ux',
+  'layout',
+  'responsiveness',
+  'functionality',
+  'accessibility',
+  'performance',
+  'stability',
+];
+
 // Independent device scoring weight profiles (each sums to 1.0)
 export const DESKTOP_WEIGHTS = {
   visualDesign: 0.2,
@@ -37,7 +48,48 @@ function combineNullable(primary, secondary, primaryWeight = 0.5) {
   return Math.round(primary * primaryWeight + secondary * (1 - primaryWeight));
 }
 
-function scoreSingleDevice(deviceMetrics = {}, deviceAi = {}, weights, deviceLabel) {
+export function resolveDeviceWeights(defaultWeights, evaluationConfig = {}) {
+  const enabledList =
+    Array.isArray(evaluationConfig.enabledParameters) && evaluationConfig.enabledParameters.length > 0
+      ? evaluationConfig.enabledParameters
+      : PARAMETER_KEYS;
+  const enabledSet = new Set(enabledList);
+  const customWeights = evaluationConfig.parameterWeights || null;
+
+  const active = {};
+  let sum = 0;
+  for (const key of PARAMETER_KEYS) {
+    if (!enabledSet.has(key)) {
+      active[key] = 0;
+      continue;
+    }
+    const raw =
+      customWeights && customWeights[key] !== undefined
+        ? Math.max(0, Number(customWeights[key]))
+        : defaultWeights[key];
+    active[key] = raw;
+    sum += raw;
+  }
+
+  if (sum <= 0) {
+    const equalW = 1 / Math.max(1, enabledSet.size);
+    for (const key of PARAMETER_KEYS) {
+      active[key] = enabledSet.has(key) ? equalW : 0;
+    }
+    return { weights: active, enabledParameters: [...enabledSet] };
+  }
+
+  for (const key of PARAMETER_KEYS) {
+    active[key] = active[key] / sum;
+  }
+
+  return { weights: active, enabledParameters: [...enabledSet] };
+}
+
+function scoreSingleDevice(deviceMetrics = {}, deviceAi = {}, defaultWeights, deviceLabel, evaluationConfig = {}) {
+  const { weights, enabledParameters } = resolveDeviceWeights(defaultWeights, evaluationConfig);
+  const enabledSet = new Set(enabledParameters);
+
   if (!deviceMetrics || deviceMetrics.tested === false) {
     return {
       tested: false,
@@ -61,46 +113,56 @@ function scoreSingleDevice(deviceMetrics = {}, deviceAi = {}, weights, deviceLab
   const layoutObj = deviceMetrics.layout || {};
   const stab = deviceMetrics.stability || {};
 
-  const visualDesign = clampNullable(deviceAi.visualDesignScore);
-  const ux = clampNullable(deviceAi.userExperienceScore);
+  const visualDesign = enabledSet.has('visualDesign') ? clampNullable(deviceAi.visualDesignScore) : null;
+  const ux = enabledSet.has('ux') ? clampNullable(deviceAi.userExperienceScore) : null;
 
-  const layout = combineNullable(
-    clampNullable(layoutObj.layoutConsistencyScore),
-    clampNullable(deviceAi.layoutConsistencyScore),
-    0.45
-  );
-  const responsiveness = combineNullable(
-    clampNullable(resp.responsiveScore),
-    clampNullable(deviceAi.responsivenessJudgmentScore),
-    0.7
-  );
-  const functionality = combineNullable(
-    clampNullable(nav.navigationScore),
-    clampNullable(deviceAi.navigationFunctionalityScore),
-    0.55
-  );
+  const layout = enabledSet.has('layout')
+    ? combineNullable(
+        clampNullable(layoutObj.layoutConsistencyScore),
+        clampNullable(deviceAi.layoutConsistencyScore),
+        0.45
+      )
+    : null;
+  const responsiveness = enabledSet.has('responsiveness')
+    ? combineNullable(
+        clampNullable(resp.responsiveScore),
+        clampNullable(deviceAi.responsivenessJudgmentScore),
+        0.7
+      )
+    : null;
+  const functionality = enabledSet.has('functionality')
+    ? combineNullable(
+        clampNullable(nav.navigationScore),
+        clampNullable(deviceAi.navigationFunctionalityScore),
+        0.55
+      )
+    : null;
 
-  // If Lighthouse or axe failed on this device, keep null ("Not Tested") rather than fabricating 0
-  const accessibility = axe.tested === false ? null : clampNullable(axe.accessibilityScore);
-  const performance = lh.tested === false ? null : clampNullable(lh.performanceScore);
-  const stability = clampNullable(stab.stabilityScore);
+  const accessibility = !enabledSet.has('accessibility') || axe.tested === false
+    ? null
+    : clampNullable(axe.accessibilityScore);
+  const performance = !enabledSet.has('performance') || lh.tested === false
+    ? null
+    : clampNullable(lh.performanceScore);
+  const stability = enabledSet.has('stability') ? clampNullable(stab.stabilityScore) : null;
 
-  const pairs = [
-    [visualDesign, weights.visualDesign],
-    [ux, weights.ux],
-    [layout, weights.layout],
-    [responsiveness, weights.responsiveness],
-    [functionality, weights.functionality],
-    [accessibility, weights.accessibility],
-    [performance, weights.performance],
-    [stability, weights.stability],
-  ];
+  const rawMap = {
+    visualDesign,
+    ux,
+    layout,
+    responsiveness,
+    functionality,
+    accessibility,
+    performance,
+    stability,
+  };
 
-  // Re-normalize across tested categories only (never substitute fabricated numbers for failed sub-audits)
   let weightedSum = 0;
   let activeWeight = 0;
-  for (const [val, w] of pairs) {
-    if (typeof val === 'number') {
+  for (const key of enabledParameters) {
+    const val = rawMap[key];
+    const w = weights[key] || 0;
+    if (typeof val === 'number' && w > 0) {
       weightedSum += val * w;
       activeWeight += w;
     }
@@ -111,14 +173,7 @@ function scoreSingleDevice(deviceMetrics = {}, deviceAi = {}, weights, deviceLab
   return {
     tested: score !== null,
     score,
-    visualDesign,
-    ux,
-    layout,
-    responsiveness,
-    functionality,
-    accessibility,
-    performance,
-    stability,
+    ...rawMap,
     issues: Array.isArray(deviceMetrics.issues) ? deviceMetrics.issues : [],
   };
 }
@@ -150,17 +205,31 @@ export function calculateSiteScores(
   const desktopWeight = Number(weightsConfig.desktopWeight ?? env.desktopWeight ?? 0.4);
   const mobileWeight = Number(weightsConfig.mobileWeight ?? env.mobileWeight ?? 0.6);
 
+  const enabledParameters =
+    Array.isArray(weightsConfig.enabledParameters) && weightsConfig.enabledParameters.length > 0
+      ? weightsConfig.enabledParameters
+      : PARAMETER_KEYS;
+
+  const normalizedConfig = {
+    enabledParameters,
+    parameterWeights: weightsConfig.parameterWeights || null,
+    desktopWeight,
+    mobileWeight,
+  };
+
   const desktop = scoreSingleDevice(
     objectiveMetrics.desktop,
     aiEvaluation.desktop || {},
     DESKTOP_WEIGHTS,
-    'Desktop'
+    'Desktop',
+    normalizedConfig
   );
   const mobile = scoreSingleDevice(
     objectiveMetrics.mobile,
     aiEvaluation.mobile || {},
     MOBILE_WEIGHTS,
-    'Mobile'
+    'Mobile',
+    normalizedConfig
   );
 
   const overall = computeOverallFromDeviceScores(
@@ -176,9 +245,9 @@ export function calculateSiteScores(
   return {
     overall,
     weights: { desktop: desktopWeight, mobile: mobileWeight },
+    config: normalizedConfig,
     desktop,
     mobile,
-    // Weighted blended category fields for comparison tables & charts
     visualDesign: blendCat(desktop.visualDesign, mobile.visualDesign),
     userExperience: blendCat(desktop.ux, mobile.ux),
     layoutConsistency: blendCat(desktop.layout, mobile.layout),
@@ -197,18 +266,20 @@ export function rankSites(sites = [], weightsConfig = {}) {
   const recomputed = sites.map((site) => {
     const scores = site.scores || {};
     if (scores.desktop && scores.mobile) {
+      const dw = weightsConfig.desktopWeight !== undefined ? desktopWeight : (scores.weights?.desktop ?? desktopWeight);
+      const mw = weightsConfig.mobileWeight !== undefined ? mobileWeight : (scores.weights?.mobile ?? mobileWeight);
       const overall = computeOverallFromDeviceScores(
         scores.desktop.score,
         scores.mobile.score,
-        desktopWeight,
-        mobileWeight
+        dw,
+        mw
       );
       return {
         ...site,
         scores: {
           ...scores,
           overall,
-          weights: { desktop: desktopWeight, mobile: mobileWeight },
+          weights: { desktop: dw, mobile: mw },
         },
       };
     }

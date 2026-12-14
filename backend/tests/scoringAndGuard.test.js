@@ -57,6 +57,19 @@ test('calculateSiteScores computes independent Desktop and Mobile scores and 0.4
   );
   assert.equal(failedMobile.mobile.tested, false);
   assert.equal(failedMobile.mobile.score, null);
+
+  // Verify 5-of-8 custom enabled parameters + custom weights
+  const fiveParamResult = calculateSiteScores(objective, ai, {
+    enabledParameters: ['visualDesign', 'ux', 'responsiveness', 'accessibility', 'performance'],
+    parameterWeights: { visualDesign: 25, ux: 25, responsiveness: 20, accessibility: 15, performance: 15 },
+    desktopWeight: 0.4,
+    mobileWeight: 0.6,
+  });
+  assert.equal(fiveParamResult.desktop.layout, null);
+  assert.equal(fiveParamResult.desktop.functionality, null);
+  assert.equal(fiveParamResult.desktop.stability, null);
+  assert.equal(typeof fiveParamResult.desktop.score, 'number');
+  assert.equal(typeof fiveParamResult.mobile.score, 'number');
 });
 
 test('rankSites sorts descending by overall score and assigns rank 1..N', () => {

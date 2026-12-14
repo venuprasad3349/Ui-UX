@@ -14,7 +14,16 @@ export function createApp() {
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
   );
-  app.use(cors({ origin: env.corsOrigin }));
+  const allowedOrigins = env.corsOrigin
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  app.use(
+    cors({
+      origin: allowedOrigins.length <= 1 ? allowedOrigins[0] || '*' : allowedOrigins,
+    })
+  );
   app.use(express.json({ limit: '2mb' }));
 
   // Serve locally stored screenshots when Supabase Storage is not configured
