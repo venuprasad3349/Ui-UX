@@ -41,6 +41,38 @@ export function computeOverallFromDevices(desktopScore, mobileScore, desktopWeig
   return Math.round(((desktopScore * desktopWeight + mobileScore * mobileWeight) / totalW) * 10) / 10;
 }
 
+export function resolveSiteWeightList(sites = [], mode = 'overall') {
+  const baseList =
+    mode === 'desktop' ? DESKTOP_WEIGHTS : mode === 'mobile' ? MOBILE_WEIGHTS : CATEGORY_WEIGHTS;
+
+  const firstWithConfig = sites.find((s) => Array.isArray(s?.scores?.config?.enabledParameters));
+  const config = firstWithConfig?.scores?.config;
+  if (!config) return baseList;
+
+  const enabledSet = new Set(config.enabledParameters);
+  const filtered = baseList.filter((item) => enabledSet.has(item.deviceKey || item.key));
+  if (filtered.length === 0) return baseList;
+
+  const customWeights = config.parameterWeights || null;
+  const rawTotal = filtered.reduce((sum, item) => {
+    const k = item.deviceKey || item.key;
+    const raw = customWeights && customWeights[k] !== undefined ? Number(customWeights[k]) : item.percent;
+    return sum + Math.max(0, raw);
+  }, 0);
+
+  return filtered.map((item) => {
+    const k = item.deviceKey || item.key;
+    const raw = customWeights && customWeights[k] !== undefined ? Number(customWeights[k]) : item.percent;
+    const normalizedPct =
+      rawTotal > 0 ? Math.round((Math.max(0, raw) / rawTotal) * 1000) / 10 : Math.round((100 / filtered.length) * 10) / 10;
+    return {
+      ...item,
+      percent: normalizedPct,
+      weight: normalizedPct / 100,
+    };
+  });
+}
+
 export function getScoreTier(score) {
   if (score === null || score === undefined || Number.isNaN(Number(score))) {
     return {

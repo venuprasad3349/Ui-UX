@@ -19,6 +19,7 @@ import { useAudits } from '../hooks/useAudits';
 import { auditsApi } from '../api/auditsApi';
 import { PageHeader } from '../components/layout/PageHeader';
 import { LoadingBanner } from '../components/common/LoadingView';
+import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { ScoreBadge } from '../components/common/ScoreBadge';
 import { KpiDetailModal } from '../components/dashboard/KpiDetailModal';
@@ -51,9 +52,8 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const { audits, stats, loading, backendConnected, refresh } = useAudits();
   const [selectedIds, setSelectedIds] = useState([]);
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-  const [deletingId, setDeletingId] = useState(null);
-  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null); // { mode: 'single', audit } | { mode: 'bulk', count }
+  const [deleting, setDeleting] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [activeKpiKey, setActiveKpiKey] = useState(null);
@@ -88,35 +88,26 @@ export function DashboardPage() {
       );
   }, [audits, selectedIds]);
 
-  const handleDeleteOne = async (id) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
     setActionError(null);
-    setDeletingId(id);
+    setDeleting(true);
     try {
-      await auditsApi.deleteAudit(id);
-      setConfirmDeleteId(null);
-      setSelectedIds((prev) => prev.filter((x) => x !== id));
-      await refresh();
-    } catch (err) {
-      setActionError(err.message);
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
-  const handleBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
-    setActionError(null);
-    setBulkDeleting(true);
-    try {
-      for (const id of selectedIds) {
-        await auditsApi.deleteAudit(id);
+      if (deleteTarget.mode === 'single' && deleteTarget.audit) {
+        await auditsApi.deleteAudit(deleteTarget.audit.id);
+        setSelectedIds((prev) => prev.filter((x) => x !== deleteTarget.audit.id));
+      } else if (deleteTarget.mode === 'bulk') {
+        for (const id of selectedIds) {
+          await auditsApi.deleteAudit(id);
+        }
+        setSelectedIds([]);
       }
-      setSelectedIds([]);
+      setDeleteTarget(null);
       await refresh();
     } catch (err) {
       setActionError(err.message);
     } finally {
-      setBulkDeleting(false);
+      setDeleting(false);
     }
   };
 
@@ -310,7 +301,7 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={handleCompareSelected}
-              disabled={!canCompare || comparing || bulkDeleting}
+              disabled={!canCompare || comparing || deleting}
               className="inline-flex items-center gap-1.5 rounded-full bg-[#0071e3] px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0077ed] disabled:opacity-45"
             >
               {comparing ? (
@@ -323,16 +314,12 @@ export function DashboardPage() {
 
             <button
               type="button"
-              onClick={handleBulkDelete}
-              disabled={bulkDeleting || comparing}
+              onClick={() => setDeleteTarget({ mode: 'bulk', count: selectedIds.length })}
+              disabled={deleting || comparing}
               className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
             >
-              {bulkDeleting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
-              {bulkDeleting ? 'Deleting...' : 'Delete Selected'}
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete Selected
             </button>
 
             <button
@@ -403,8 +390,6 @@ export function DashboardPage() {
                   );
                   const winner = sorted[0];
                   const isSelected = selectedIds.includes(audit.id);
-                  const isConfirming = confirmDeleteId === audit.id;
-                  const isDeleting = deletingId === audit.id;
 
                   return (
                     <tr
@@ -463,36 +448,14 @@ export function DashboardPage() {
                             Report
                           </Link>
 
-                          {isConfirming ? (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={isDeleting}
-                                onClick={() => handleDeleteOne(audit.id)}
-                                className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
-                              >
-                                {isDeleting && <Loader2 className="h-3 w-3 animate-spin" />}
-                                Confirm
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isDeleting}
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="rounded-full border border-black/[0.1] px-2.5 py-1.5 text-[11px] font-medium text-[#1d1d1f] hover:bg-black/[0.04] dark:border-white/[0.15] dark:text-[#f5f5f7]"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(audit.id)}
-                              title="Delete audit"
-                              className="rounded-full p-1.5 text-[#0000008f] transition hover:bg-rose-50 hover:text-rose-600 dark:text-[#f5f5f7]/60 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget({ mode: 'single', audit })}
+                            title="Delete audit"
+                            className="rounded-full p-1.5 text-[#0000008f] transition hover:bg-rose-50 hover:text-rose-600 dark:text-[#f5f5f7]/60 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -509,6 +472,25 @@ export function DashboardPage() {
         onClose={() => setActiveKpiKey(null)}
         audits={audits}
         stats={stats}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={
+          deleteTarget?.mode === 'bulk'
+            ? `Delete ${deleteTarget.count} Selected Audit(s)?`
+            : `Delete "${deleteTarget?.audit?.title || 'Audit'}"?`
+        }
+        message={
+          deleteTarget?.mode === 'bulk'
+            ? `This will permanently remove ${deleteTarget.count} selected evaluation record(s), their scores, reports, and captured screenshots from Supabase.`
+            : 'This will permanently remove this evaluation record, its scores, comparison report, and captured screenshots from Supabase.'
+        }
+        confirmLabel="Delete Permanently"
+        tone="danger"
+        loading={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
       />
     </div>
   );

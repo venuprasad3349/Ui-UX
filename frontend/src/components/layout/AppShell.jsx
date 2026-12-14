@@ -12,23 +12,15 @@ import {
   Sparkles,
   ChevronDown,
   SlidersHorizontal,
+  Settings,
 } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
+import { useEvaluationSettings } from '../../context/EvaluationSettingsContext';
 import { auditsApi } from '../../api/auditsApi';
-
-const WEIGHT_ITEMS = [
-  { label: '1. Visual Design & Creativity', pct: '20%' },
-  { label: '2. User Experience (UX)', pct: '20%' },
-  { label: '3. Layout & Consistency', pct: '10%' },
-  { label: '4. Responsive Design', pct: '15%' },
-  { label: '5. Navigation & Functionality', pct: '10%' },
-  { label: '6. Accessibility', pct: '10%' },
-  { label: '7. Performance & Speed', pct: '10%' },
-  { label: '8. Technical Stability', pct: '5%' },
-];
 
 export function AppShell({ children }) {
   const { theme, toggleTheme } = useTheme();
+  const { activeParameters, enabledCount } = useEvaluationSettings();
   const params = useParams();
   const location = useLocation();
   const [latestAuditId, setLatestAuditId] = useState(null);
@@ -89,7 +81,6 @@ export function AppShell({ children }) {
 
   return (
     <div className="min-h-screen bg-[rgb(245,245,247)] text-[#1d1d1f] transition-colors duration-200 dark:bg-black dark:text-[#f5f5f7]">
-      {/* Top hairline route loading bar */}
       {navigating && (
         <div className="no-print fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-black/[0.05] dark:bg-white/[0.08]">
           <div className="animate-apple-bar h-full w-1/2 bg-[#0071e3] dark:bg-[#2997ff]" />
@@ -110,15 +101,25 @@ export function AppShell({ children }) {
               </div>
             </NavLink>
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="Toggle theme"
-              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="rounded-full border border-black/[0.1] bg-[rgb(245,245,247)] p-2 text-[#1d1d1f] transition hover:bg-black/[0.06] dark:border-white/[0.15] dark:bg-[#2c2c2e] dark:text-[#f5f5f7] dark:hover:bg-white/[0.12]"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
+            <div className="flex items-center gap-2">
+              <NavLink
+                to="/settings"
+                aria-label="Evaluation Settings"
+                title="Evaluation Settings"
+                className="rounded-full border border-black/[0.1] bg-[rgb(245,245,247)] p-2 text-[#1d1d1f] transition hover:bg-black/[0.06] dark:border-white/[0.15] dark:bg-[#2c2c2e] dark:text-[#f5f5f7] dark:hover:bg-white/[0.12] lg:hidden"
+              >
+                <Settings className="h-4 w-4" />
+              </NavLink>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label="Toggle theme"
+                title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                className="rounded-full border border-black/[0.1] bg-[rgb(245,245,247)] p-2 text-[#1d1d1f] transition hover:bg-black/[0.06] dark:border-white/[0.15] dark:bg-[#2c2c2e] dark:text-[#f5f5f7] dark:hover:bg-white/[0.12]"
+              >
+                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           <nav className="flex gap-1 overflow-x-auto p-3 lg:flex-1 lg:flex-col lg:overflow-y-auto">
@@ -144,7 +145,7 @@ export function AppShell({ children }) {
             })}
           </nav>
 
-          {/* Collapsible Evaluation Weights Dropdown */}
+          {/* Bottom Sidebar: Collapsible Active Weights + Settings Link */}
           <div className="hidden shrink-0 border-t border-black/[0.08] p-3 dark:border-white/[0.1] lg:block">
             <button
               type="button"
@@ -158,7 +159,7 @@ export function AppShell({ children }) {
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="rounded-full bg-[rgb(245,245,247)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#0000008f] dark:bg-white/[0.1] dark:text-[#f5f5f7]/75">
-                  100%
+                  {enabledCount}/8
                 </span>
                 <ChevronDown
                   className={`h-3.5 w-3.5 text-[#0000008f] transition-transform duration-200 dark:text-[#f5f5f7]/60 ${
@@ -175,17 +176,36 @@ export function AppShell({ children }) {
             >
               <div className="overflow-hidden">
                 <ul className="space-y-1.5 rounded-xl bg-[rgb(245,245,247)] p-3 text-[11px] text-[#0000008f] dark:bg-black/45 dark:text-[#f5f5f7]/70">
-                  {WEIGHT_ITEMS.map((item) => (
-                    <li key={item.label} className="flex items-center justify-between gap-2">
-                      <span className="truncate">{item.label}</span>
+                  {activeParameters.map((item, idx) => (
+                    <li key={item.key} className="flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {idx + 1}. {item.shortLabel}
+                      </span>
                       <span className="shrink-0 font-mono font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">
-                        {item.pct}
+                        {item.percent}%
                       </span>
                     </li>
                   ))}
                 </ul>
               </div>
             </div>
+
+            <NavLink
+              to="/settings"
+              className={({ isActive }) =>
+                `mt-1.5 flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition ${
+                  isActive
+                    ? 'bg-[#1d1d1f] text-white shadow-sm dark:bg-[#0071e3] dark:text-white'
+                    : 'text-[#0000008f] hover:bg-black/[0.04] hover:text-[#1d1d1f] dark:text-[#f5f5f7]/70 dark:hover:bg-white/[0.08] dark:hover:text-[#f5f5f7]'
+                }`
+              }
+            >
+              <span className="flex items-center gap-2">
+                <Settings className="h-3.5 w-3.5" />
+                <span>Settings</span>
+              </span>
+              <span className="font-mono text-[10px] opacity-75">Configure</span>
+            </NavLink>
           </div>
         </aside>
 

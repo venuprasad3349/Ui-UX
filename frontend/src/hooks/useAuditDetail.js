@@ -37,7 +37,9 @@ export function useAuditDetail(auditId) {
     setActionLoading(true);
     setError(null);
     try {
-      const res = await auditsApi.captureScreenshots(targetId);
+      const res = await auditsApi.captureScreenshots(targetId, (progressAudit) => {
+        if (progressAudit) setAudit(progressAudit);
+      });
       setAudit(res.audit || res);
       return res;
     } catch (err) {
@@ -54,7 +56,9 @@ export function useAuditDetail(auditId) {
     setActionLoading(true);
     setError(null);
     try {
-      const res = await auditsApi.runAnalysis(targetId);
+      const res = await auditsApi.runAnalysis(targetId, (progressAudit) => {
+        if (progressAudit) setAudit(progressAudit);
+      });
       setAudit(res.audit || res);
       return res;
     } catch (err) {

@@ -9,7 +9,7 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { CATEGORY_WEIGHTS, DESKTOP_WEIGHTS, MOBILE_WEIGHTS } from '../../utils/scoring';
+import { resolveSiteWeightList } from '../../utils/scoring';
 
 const SLOT_COLORS = {
   A: '#10b981',
@@ -20,17 +20,17 @@ const SLOT_COLORS = {
 };
 
 export function CategoryBarChart({ sites = [], mode = 'overall' }) {
-  const weights =
-    mode === 'desktop' ? DESKTOP_WEIGHTS : mode === 'mobile' ? MOBILE_WEIGHTS : CATEGORY_WEIGHTS;
+  const weights = resolveSiteWeightList(sites, mode);
 
   const data = weights.map((cat) => {
     const row = { category: cat.shortLabel || cat.label };
     for (const site of sites) {
+      const deviceKey = cat.deviceKey || cat.key;
       const value =
         mode === 'desktop'
-          ? site?.scores?.desktop?.[cat.key]
+          ? site?.scores?.desktop?.[deviceKey]
           : mode === 'mobile'
-          ? site?.scores?.mobile?.[cat.key]
+          ? site?.scores?.mobile?.[deviceKey]
           : site?.scores?.[cat.key];
       row[`Site ${site.slot}`] = typeof value === 'number' ? value : 0;
     }

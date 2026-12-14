@@ -21,3 +21,4 @@ try {
   console.error('[AuditWorker Error]', err);
   process.exit(1);
 }
+

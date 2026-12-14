@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Plus, Trash2, Play, ShieldCheck, AlertTriangle, Loader2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Plus, Trash2, Play, ShieldCheck, AlertTriangle, Loader2, SlidersHorizontal } from 'lucide-react';
 import { PageHeader } from '../components/layout/PageHeader';
 import { LoadingBanner } from '../components/common/LoadingView';
 import { validatePublicUrl } from '../utils/urlValidation';
 import { auditsApi } from '../api/auditsApi';
+import { useEvaluationSettings } from '../context/EvaluationSettingsContext';
 
 const SLOTS = ['A', 'B', 'C', 'D', 'E'];
 
@@ -17,6 +18,7 @@ const buildEntries = (count) =>
 
 export function NewAuditPage() {
   const navigate = useNavigate();
+  const { activeParameters, enabledCount, settings, evaluationConfig } = useEvaluationSettings();
   const [title, setTitle] = useState('UI/UX Benchmark Comparison');
   const [entries, setEntries] = useState(() => buildEntries(5));
   const [errors, setErrors] = useState({});
@@ -121,14 +123,31 @@ export function NewAuditPage() {
       const created = await auditsApi.createAudit({
         title: title.trim() || (normalizedEntries.length === 1 ? 'Single Website UI/UX Audit' : 'UI/UX Benchmark Comparison'),
         sites: normalizedEntries,
+        evaluationConfig,
       });
       const auditId = created?.audit?.id || created?.id;
 
-      setPipelineStage('Capturing 1440px desktop, 390px mobile, and full-page screenshots with Playwright...');
-      await auditsApi.captureScreenshots(auditId);
+      setPipelineStage('Capturing 1440px desktop, 390px mobile, 768px tablet & 360px small-mobile screenshots...');
+      await auditsApi.captureScreenshots(auditId, (progressAudit) => {
+        const done = (progressAudit?.sites || []).filter((s) => s.status === 'captured').length;
+        const total = (progressAudit?.sites || []).length;
+        setPipelineStage(`Capturing screenshots (${done}/${total} sites captured)...`);
+      });
 
-      setPipelineStage('Running Lighthouse, axe-core, navigation & layout checks, and Vision AI evaluation...');
-      await auditsApi.runAnalysis(auditId);
+      setPipelineStage('Running independent Desktop & Mobile Lighthouse, axe-core, and Vision AI audits...');
+      await auditsApi.runAnalysis(
+        auditId,
+        (progressAudit) => {
+          const done = (progressAudit?.sites || []).filter(
+            (s) => s.status === 'completed' || s.status === 'failed'
+          ).length;
+          const total = (progressAudit?.sites || []).length;
+          setPipelineStage(
+            `Analyzing Desktop & Mobile performance, accessibility & UX (${done}/${total} sites completed)...`
+          );
+        },
+        evaluationConfig
+      );
 
       navigate(`/audits/${auditId}/compare`);
     } catch (err) {
@@ -213,6 +232,33 @@ export function NewAuditPage() {
             placeholder="e.g., Sprint 14 Landing Page Evaluation"
             className="mt-2 w-full rounded-xl border border-black/[0.1] bg-[rgb(245,245,247)] px-3.5 py-2.5 text-sm text-[#1d1d1f] focus:border-[#0071e3] focus:bg-white focus:outline-none dark:border-white/[0.14] dark:bg-black/60 dark:text-[#f5f5f7] dark:focus:bg-[#141416]"
           />
+        </div>
+
+        {/* Active Parameters Banner */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.08] bg-white px-5 py-3.5 text-xs shadow-card dark:border-white/[0.12] dark:bg-[#1d1d1f]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#0071e3] dark:text-[#2997ff]" />
+              Active Criteria ({enabledCount}/8):
+            </span>
+            {activeParameters.map((p) => (
+              <span
+                key={p.key}
+                className="rounded-full bg-[rgb(245,245,247)] px-2.5 py-0.5 font-mono text-[11px] text-[#1d1d1f] dark:bg-white/[0.08] dark:text-[#f5f5f7]"
+              >
+                {p.shortLabel} {p.percent}%
+              </span>
+            ))}
+            <span className="text-[#0000008f] dark:text-[#f5f5f7]/60">
+              • Desktop {settings.desktopWeightPct}% / Mobile {100 - settings.desktopWeightPct}%
+            </span>
+          </div>
+          <Link
+            to="/settings"
+            className="rounded-full border border-black/[0.1] px-3 py-1 text-[11px] font-semibold text-[#0071e3] hover:bg-[#0071e3]/10 dark:border-white/[0.14] dark:text-[#2997ff]"
+          >
+            Adjust Parameters →
+          </Link>
         </div>
 
         {/* 1-5 Website Cards */}

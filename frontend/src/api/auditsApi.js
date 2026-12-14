@@ -1,5 +1,7 @@
 import { apiClient } from './client';
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export const auditsApi = {
   async listAudits() {
     const { data } = await apiClient.get('/audits');
@@ -26,13 +28,34 @@ export const auditsApi = {
     return data;
   },
 
-  async captureScreenshots(id) {
+  async pollAuditUntilSettled(id, activeStates = ['capturing', 'analyzing'], onProgress) {
+    const maxPolls = 300; // up to ~12.5 minutes at 2.5s intervals
+    for (let i = 0; i < maxPolls; i += 1) {
+      await sleep(2500);
+      const res = await this.getAudit(id);
+      const audit = res?.audit || res;
+      if (onProgress) onProgress(audit);
+      if (!activeStates.includes(audit?.status)) {
+        return { audit };
+      }
+    }
+    throw new Error('Audit timed out while waiting for completion.');
+  },
+
+  async captureScreenshots(id, onProgress) {
     const { data } = await apiClient.post(`/audits/${id}/capture`);
+    if (data?.async || data?.audit?.status === 'capturing') {
+      return this.pollAuditUntilSettled(id, ['capturing'], onProgress);
+    }
     return data;
   },
 
-  async runAnalysis(id) {
-    const { data } = await apiClient.post(`/audits/${id}/analyze`);
+  async runAnalysis(id, onProgress, evaluationConfig) {
+    const payload = evaluationConfig ? { evaluationConfig } : {};
+    const { data } = await apiClient.post(`/audits/${id}/analyze`, payload);
+    if (data?.async || data?.audit?.status === 'analyzing') {
+      return this.pollAuditUntilSettled(id, ['analyzing'], onProgress);
+    }
     return data;
   },
 
@@ -51,4 +74,3 @@ export const auditsApi = {
     return `${base}/audits/${id}/report?format=pdf`;
   },
 };
-

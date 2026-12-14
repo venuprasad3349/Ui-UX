@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   Monitor,
@@ -28,7 +28,8 @@ import { SiteComparisonCard } from '../components/comparison/SiteComparisonCard'
 import { CategoryBarChart } from '../components/charts/CategoryBarChart';
 import { DimensionRadarChart } from '../components/charts/DimensionRadarChart';
 import { ScoreBadge } from '../components/common/ScoreBadge';
-import { computeOverallFromDevices } from '../utils/scoring';
+import { computeOverallFromDevices, resolveSiteWeightList } from '../utils/scoring';
+import { useEvaluationSettings } from '../context/EvaluationSettingsContext';
 
 const TABS = [
   { id: 'overall', label: 'Overall Comparison', icon: Columns3 },
@@ -41,15 +42,25 @@ const TABS = [
 
 export function ComparisonPage() {
   const { id } = useParams();
+  const { settings } = useEvaluationSettings();
   const { audit, loading, actionLoading, error, triggerCapture, triggerAnalysis } = useAuditDetail(id);
   const [activeTab, setActiveTab] = useState('overall');
   const [viewportMode, setViewportMode] = useState('desktop');
-  const [desktopWeightPct, setDesktopWeightPct] = useState(40);
+  const [desktopWeightPct, setDesktopWeightPct] = useState(settings.desktopWeightPct ?? 40);
+
+  useEffect(() => {
+    const savedDesktopWeight = audit?.sites?.[0]?.scores?.config?.desktopWeight;
+    if (typeof savedDesktopWeight === 'number') {
+      setDesktopWeightPct(Math.round(savedDesktopWeight * 100));
+    }
+  }, [audit?.id]);
 
   const desktopWeight = desktopWeightPct / 100;
   const mobileWeight = (100 - desktopWeightPct) / 100;
 
   const sites = audit?.sites || [];
+  const desktopWeightList = resolveSiteWeightList(sites, 'desktop');
+  const mobileWeightList = resolveSiteWeightList(sites, 'mobile');
 
   const rankedSites = useMemo(() => {
     const withRecalc = sites.map((site) => {
@@ -307,7 +318,8 @@ export function ComparisonPage() {
           {activeTab === 'desktop' && (
             <div className="space-y-6">
               <div className="rounded-2xl border border-black/[0.08] bg-white px-5 py-3 text-xs shadow-card dark:border-white/[0.12] dark:bg-[#1d1d1f]">
-                <strong>Desktop Weights (1440×900):</strong> Visual 20% • UX 15% • Layout 15% • Responsiveness 5% • Functionality 15% • Accessibility 10% • Performance 15% • Stability 5%
+                <strong>Desktop Weights (1440×900 • {desktopWeightList.length} active):</strong>{' '}
+                {desktopWeightList.map((w) => `${w.shortLabel} ${w.percent}%`).join(' • ')}
               </div>
 
               <div
@@ -335,7 +347,8 @@ export function ComparisonPage() {
           {activeTab === 'mobile' && (
             <div className="space-y-6">
               <div className="rounded-2xl border border-black/[0.08] bg-white px-5 py-3 text-xs shadow-card dark:border-white/[0.12] dark:bg-[#1d1d1f]">
-                <strong>Mobile Weights (390×844 &amp; 360×800):</strong> Visual 15% • UX 20% • Layout 10% • Responsiveness 20% • Functionality 15% • Accessibility 10% • Performance 5% • Stability 5%
+                <strong>Mobile Weights (390×844 &amp; 360×800 • {mobileWeightList.length} active):</strong>{' '}
+                {mobileWeightList.map((w) => `${w.shortLabel} ${w.percent}%`).join(' • ')}
               </div>
 
               <div

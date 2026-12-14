@@ -1,11 +1,9 @@
 import React from 'react';
 import { Trophy, ExternalLink, Monitor, Smartphone, AlertTriangle } from 'lucide-react';
 import {
-  CATEGORY_WEIGHTS,
-  DESKTOP_WEIGHTS,
-  MOBILE_WEIGHTS,
   computeOverallFromDevices,
   getScoreTier,
+  resolveSiteWeightList,
 } from '../../utils/scoring';
 import { ProgressBar } from '../common/ProgressBar';
 import { ScoreBadge } from '../common/ScoreBadge';
@@ -23,8 +21,7 @@ export function SiteComparisonCard({
   const mobileScores = scores.mobile || null;
 
   const activeDevice = mode === 'desktop' ? desktopScores : mode === 'mobile' ? mobileScores : null;
-  const activeWeightList =
-    mode === 'desktop' ? DESKTOP_WEIGHTS : mode === 'mobile' ? MOBILE_WEIGHTS : CATEGORY_WEIGHTS;
+  const activeWeightList = resolveSiteWeightList([site], mode);
 
   const displayedScore =
     mode === 'desktop'

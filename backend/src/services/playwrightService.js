@@ -65,8 +65,8 @@ async function navigateAndSettle(page, url) {
     waitUntil: 'domcontentloaded',
     timeout: env.browserTimeoutMs,
   });
-  await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
-  await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+  await page.waitForLoadState('load', { timeout: 10000 }).catch(() => { });
+  await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => { });
   await page.waitForTimeout(900);
   const loadingTimeMs = Date.now() - start;
   return { response, loadingTimeMs };
@@ -331,8 +331,8 @@ async function inspectMobileDom(page) {
       const id = input.id;
       const hasLabel = Boolean(
         (id && document.querySelector(`label[for="${CSS.escape(id)}"]`)) ||
-          input.getAttribute('aria-label') ||
-          input.closest('label')
+        input.getAttribute('aria-label') ||
+        input.closest('label')
       );
       if (!hasLabel) formUsabilityIssues += 1;
     }
@@ -377,7 +377,7 @@ async function testMobileTouchInteraction(page) {
     // Tap only if it is a non-navigating toggle/button to verify touch responsiveness safely
     const tag = await target.evaluate((el) => el.tagName.toLowerCase());
     if (tag === 'button') {
-      await target.tap({ timeout: 3000 }).catch(() => {});
+      await target.tap({ timeout: 3000 }).catch(() => { });
     }
     return { touchTested: true, touchTargetFound: true, touchInteractionPassed: true };
   } catch {
@@ -389,123 +389,123 @@ export async function captureAndInspectSite(auditId, site) {
   const safeUrl = await assertSafePublicUrl(site.url);
   const hostCache = new Map();
 
-  // =========================================================================
-  // 1. INDEPENDENT DESKTOP AUDIT (1440x900) + Laptop (1024x768) + Tablet (768x1024)
-  // =========================================================================
-  let desktopResult;
-  let desktopBuffer = null;
-  let fullPageBuffer = null;
-  let tabletBuffer = null;
-  let laptopBuffer = null;
+    // =========================================================================
+    // 1. INDEPENDENT DESKTOP AUDIT (1440x900) + Laptop (1024x768) + Tablet (768x1024)
+    // =========================================================================
+    let desktopResult;
+    let desktopBuffer = null;
+    let fullPageBuffer = null;
+    let tabletBuffer = null;
+    let laptopBuffer = null;
 
-  let desktopJsErrors = 0;
-  let desktopFailedRequests = 0;
+    let desktopJsErrors = 0;
+    let desktopFailedRequests = 0;
 
-  console.log(`[Playwright] Desktop capture start: ${safeUrl}`);
-  const desktopBrowser = await launchChromiumBrowser();
-  try {
-    const desktopCtx = await createSafeContext(desktopBrowser, VIEWPORTS.desktop, false, hostCache);
+    console.log(`[Playwright] Desktop capture start: ${safeUrl}`);
+    const desktopBrowser = await launchChromiumBrowser();
     try {
-      const desktopPage = await desktopCtx.newPage();
-      desktopPage.setDefaultTimeout(env.browserTimeoutMs);
+      const desktopCtx = await createSafeContext(desktopBrowser, VIEWPORTS.desktop, false, hostCache);
+      try {
+        const desktopPage = await desktopCtx.newPage();
+        desktopPage.setDefaultTimeout(env.browserTimeoutMs);
 
-      desktopPage.on('pageerror', () => {
-        desktopJsErrors += 1;
-      });
-      desktopPage.on('console', (msg) => {
-        if (msg.type() === 'error') desktopJsErrors += 1;
-      });
-      desktopPage.on('requestfailed', () => {
-        desktopFailedRequests += 1;
-      });
+        desktopPage.on('pageerror', () => {
+          desktopJsErrors += 1;
+        });
+        desktopPage.on('console', (msg) => {
+          if (msg.type() === 'error') desktopJsErrors += 1;
+        });
+        desktopPage.on('requestfailed', () => {
+          desktopFailedRequests += 1;
+        });
 
-      const { response, loadingTimeMs } = await navigateAndSettle(desktopPage, safeUrl);
-      const pageLoadFailed = !response || response.status() >= 400;
+        const { response, loadingTimeMs } = await navigateAndSettle(desktopPage, safeUrl);
+        const pageLoadFailed = !response || response.status() >= 400;
 
-      desktopBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
-      const desktopScrollHeight = await desktopPage.evaluate(() => document.documentElement?.scrollHeight || 900);
-      fullPageBuffer =
+        desktopBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
+        const desktopScrollHeight = await desktopPage.evaluate(() => document.documentElement?.scrollHeight || 900);
+        fullPageBuffer =
         desktopScrollHeight <= 3500
           ? await desktopPage.screenshot({ type: 'png', fullPage: true }).catch(() => null)
           : desktopBuffer;
 
-      const dom = await inspectDesktopDom(desktopPage);
-      const brokenLinks = await sampleBrokenLinks(desktopPage);
+        const dom = await inspectDesktopDom(desktopPage);
+        const brokenLinks = await sampleBrokenLinks(desktopPage);
 
-      // Laptop viewport check (1024x768)
-      await desktopPage.setViewportSize(VIEWPORTS.laptop);
-      await desktopPage.waitForTimeout(350);
-      const laptopOverflowPx = await measureViewportOverflow(desktopPage);
-      laptopBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
+        // Laptop viewport check (1024x768)
+        await desktopPage.setViewportSize(VIEWPORTS.laptop);
+        await desktopPage.waitForTimeout(350);
+        const laptopOverflowPx = await measureViewportOverflow(desktopPage);
+        laptopBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
 
-      // Tablet viewport check (768x1024)
-      await desktopPage.setViewportSize(VIEWPORTS.tablet);
-      await desktopPage.waitForTimeout(350);
-      const tabletOverflowPx = await measureViewportOverflow(desktopPage);
-      tabletBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
+        // Tablet viewport check (768x1024)
+        await desktopPage.setViewportSize(VIEWPORTS.tablet);
+        await desktopPage.waitForTimeout(350);
+        const tabletOverflowPx = await measureViewportOverflow(desktopPage);
+        tabletBuffer = await desktopPage.screenshot({ type: 'png', fullPage: false });
 
-      const desktopIssues = [];
-      if (dom.horizontalOverflowPx > 0) desktopIssues.push(`Horizontal overflow (${dom.horizontalOverflowPx}px)`);
-      if (dom.improperAlignmentCount > 0) desktopIssues.push(`Improper element alignment (${dom.improperAlignmentCount} off-grid items)`);
-      if (dom.excessiveWhitespace) desktopIssues.push('Excessive above-the-fold whitespace');
-      if (dom.brokenGridLayouts > 0) desktopIssues.push(`Broken grid/flex containers (${dom.brokenGridLayouts})`);
-      if (dom.incorrectMaxWidthCount > 0) desktopIssues.push(`Missing max-width on wide text blocks (${dom.incorrectMaxWidthCount})`);
-      if (dom.poorVisualHierarchy) desktopIssues.push('Weak visual hierarchy (H1/body size ratio < 1.35)');
-      if (dom.inconsistentSpacing) desktopIssues.push('Inconsistent section spacing tokens');
-      if (dom.navWrappedOrClipped > 0 || !dom.hasNavLandmark) desktopIssues.push('Desktop navigation layout issue');
-      if (desktopJsErrors > 0) desktopIssues.push(`Desktop JS console errors (${desktopJsErrors})`);
-      if (dom.brokenImages > 0) desktopIssues.push(`Broken images (${dom.brokenImages})`);
-      if (brokenLinks > 0) desktopIssues.push(`Broken links (${brokenLinks})`);
+        const desktopIssues = [];
+        if (dom.horizontalOverflowPx > 0) desktopIssues.push(`Horizontal overflow (${dom.horizontalOverflowPx}px)`);
+        if (dom.improperAlignmentCount > 0) desktopIssues.push(`Improper element alignment (${dom.improperAlignmentCount} off-grid items)`);
+        if (dom.excessiveWhitespace) desktopIssues.push('Excessive above-the-fold whitespace');
+        if (dom.brokenGridLayouts > 0) desktopIssues.push(`Broken grid/flex containers (${dom.brokenGridLayouts})`);
+        if (dom.incorrectMaxWidthCount > 0) desktopIssues.push(`Missing max-width on wide text blocks (${dom.incorrectMaxWidthCount})`);
+        if (dom.poorVisualHierarchy) desktopIssues.push('Weak visual hierarchy (H1/body size ratio < 1.35)');
+        if (dom.inconsistentSpacing) desktopIssues.push('Inconsistent section spacing tokens');
+        if (dom.navWrappedOrClipped > 0 || !dom.hasNavLandmark) desktopIssues.push('Desktop navigation layout issue');
+        if (desktopJsErrors > 0) desktopIssues.push(`Desktop JS console errors (${desktopJsErrors})`);
+        if (dom.brokenImages > 0) desktopIssues.push(`Broken images (${dom.brokenImages})`);
+        if (brokenLinks > 0) desktopIssues.push(`Broken links (${brokenLinks})`);
 
-      const stabilityScore = Math.round(
-        Math.max(
-          0,
-          Math.min(
-            100,
-            100 -
+        const stabilityScore = Math.round(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              100 -
               (pageLoadFailed ? 45 : 0) -
               Math.min(30, desktopJsErrors * 6) -
               Math.min(30, dom.brokenImages * 10) -
               Math.min(20, desktopFailedRequests * 4) -
               Math.min(20, brokenLinks * 5)
+            )
           )
-        )
-      );
+        );
 
-      const responsiveScore = Math.round(
-        Math.max(
-          0,
-          Math.min(
-            100,
-            100 -
+        const responsiveScore = Math.round(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              100 -
               (dom.metaViewportPresent ? 0 : 15) -
               Math.min(45, dom.horizontalOverflowPx * 0.6) -
               Math.min(25, laptopOverflowPx * 0.4) -
               Math.min(15, dom.improperAlignmentCount * 5)
+            )
           )
-        )
-      );
+        );
 
-      const navigationScore = Math.round(
-        Math.max(
-          0,
-          Math.min(
-            100,
-            (dom.hasNavLandmark ? 35 : 10) +
+        const navigationScore = Math.round(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              (dom.hasNavLandmark ? 35 : 10) +
               (dom.navLinksCount >= 2 ? 30 : dom.navLinksCount === 1 ? 15 : 0) +
               (dom.interactiveControlsCount >= 3 ? 35 : 15) -
               Math.min(25, dom.navWrappedOrClipped * 8) -
               Math.min(35, brokenLinks * 10)
+            )
           )
-        )
-      );
+        );
 
-      const layoutConsistencyScore = Math.round(
-        Math.max(
-          0,
-          Math.min(
-            100,
-            (dom.hasNavLandmark ? 20 : 8) +
+        const layoutConsistencyScore = Math.round(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              (dom.hasNavLandmark ? 20 : 8) +
               (dom.hasMainLandmark ? 20 : 8) +
               (dom.hasFooterLandmark ? 15 : 6) +
               (dom.horizontalOverflowPx === 0 ? 25 : 5) +
@@ -513,192 +513,192 @@ export async function captureAndInspectSite(auditId, site) {
               (dom.brokenGridLayouts === 0 ? 10 : 0) -
               Math.min(20, dom.improperAlignmentCount * 5) -
               Math.min(10, dom.incorrectMaxWidthCount * 3)
+            )
           )
-        )
-      );
-
-      desktopResult = {
-        tested: true,
-        viewport: '1440x900',
-        loadingTimeMs,
-        issues: desktopIssues,
-        responsiveness: {
-          desktopOverflowPx: dom.horizontalOverflowPx,
-          laptopOverflowPx,
-          tabletOverflowPx,
-          metaViewportPresent: dom.metaViewportPresent,
-          responsiveScore,
-        },
-        navigation: {
-          navLinksCount: dom.navLinksCount,
-          interactiveControlsCount: dom.interactiveControlsCount,
-          hasNavLandmark: dom.hasNavLandmark,
-          navWrappedOrClipped: dom.navWrappedOrClipped,
-          brokenLinks,
-          navigationScore,
-        },
-        layout: {
-          hasNavLandmark: dom.hasNavLandmark,
-          hasMainLandmark: dom.hasMainLandmark,
-          hasFooterLandmark: dom.hasFooterLandmark,
-          poorVisualHierarchy: dom.poorVisualHierarchy,
-          excessiveWhitespace: dom.excessiveWhitespace,
-          inconsistentSpacing: dom.inconsistentSpacing,
-          brokenGridLayouts: dom.brokenGridLayouts,
-          improperAlignmentCount: dom.improperAlignmentCount,
-          incorrectMaxWidthCount: dom.incorrectMaxWidthCount,
-          layoutConsistencyScore,
-        },
-        stability: {
-          jsErrors: desktopJsErrors,
-          brokenImages: dom.brokenImages,
-          failedRequests: desktopFailedRequests,
-          brokenLinks,
-          pageLoadFailed,
-          stabilityScore,
-        },
-      };
-    } catch (err) {
-      desktopResult = {
-        tested: false,
-        viewport: '1440x900',
-        error: err.message,
-        issues: [`Desktop audit failed: ${err.message}`],
-      };
-    } finally {
-      await desktopCtx.close();
-    }
-  } finally {
-    await desktopBrowser.close();
-  }
-  console.log(`[Playwright] Desktop capture done: ${safeUrl}`);
-
-  const [desktopUrl, fullPageUrl, tabletUrl, laptopUrl] = await Promise.all([
-    desktopBuffer
-      ? auditRepository.uploadScreenshot(auditId, site.slot, 'desktop-1440.png', desktopBuffer)
-      : null,
-    fullPageBuffer
-      ? auditRepository.uploadScreenshot(auditId, site.slot, 'full-page.png', fullPageBuffer)
-      : null,
-    tabletBuffer
-      ? auditRepository.uploadScreenshot(auditId, site.slot, 'tablet-768.png', tabletBuffer)
-      : null,
-    laptopBuffer
-      ? auditRepository.uploadScreenshot(auditId, site.slot, 'laptop-1024.png', laptopBuffer)
-      : null,
-  ]);
-  fullPageBuffer = null;
-  tabletBuffer = null;
-  laptopBuffer = null;
-
-  // =========================================================================
-  // 2. INDEPENDENT MOBILE AUDIT (390x844) + Small Mobile (360x800)
-  // =========================================================================
-  let mobileResult;
-  let mobileBuffer = null;
-  let smallMobileBuffer = null;
-
-  let mobileJsErrors = 0;
-  let mobileFailedRequests = 0;
-
-  console.log(`[Playwright] Mobile capture start: ${safeUrl}`);
-  const mobileBrowser = await launchChromiumBrowser();
-  try {
-    const mobileCtx = await createSafeContext(mobileBrowser, VIEWPORTS.mobile, true, hostCache);
-    try {
-      const mobilePage = await mobileCtx.newPage();
-      mobilePage.setDefaultTimeout(env.browserTimeoutMs);
-
-      mobilePage.on('pageerror', () => {
-        mobileJsErrors += 1;
-      });
-      mobilePage.on('console', (msg) => {
-        if (msg.type() === 'error') mobileJsErrors += 1;
-      });
-      mobilePage.on('requestfailed', () => {
-        mobileFailedRequests += 1;
-      });
-
-      const { response, loadingTimeMs } = await navigateAndSettle(mobilePage, safeUrl);
-      const pageLoadFailed = !response || response.status() >= 400;
-
-      mobileBuffer = await mobilePage.screenshot({ type: 'png', fullPage: false });
-      const dom = await inspectMobileDom(mobilePage);
-      const brokenLinks = await sampleBrokenLinks(mobilePage);
-      const touchCheck = await testMobileTouchInteraction(mobilePage);
-
-      // Small mobile viewport check (360x800)
-      await mobilePage.setViewportSize(VIEWPORTS.smallMobile);
-      await mobilePage.waitForTimeout(350);
-      const smallMobileOverflowPx = await measureViewportOverflow(mobilePage);
-      smallMobileBuffer = await mobilePage.screenshot({ type: 'png', fullPage: false });
-
-      const mobileIssues = [];
-      if (dom.horizontalOverflowPx > 0 || smallMobileOverflowPx > 0) {
-        mobileIssues.push(
-          `Horizontal overflow (${dom.horizontalOverflowPx}px @390px, ${smallMobileOverflowPx}px @360px)`
         );
-      }
-      if (dom.contentOverflowCount > 0) mobileIssues.push(`Content overflowing viewport (${dom.contentOverflowCount} elements)`);
-      if (dom.brokenResponsiveNav) mobileIssues.push('Navigation menu wrapping or missing mobile toggle');
-      if (dom.overlappingComponents > 0) mobileIssues.push(`Overlapping interactive components (${dom.overlappingComponents})`);
-      if (dom.smallFontCount > 0) mobileIssues.push(`Small text under 12px (${dom.smallFontCount} elements)`);
-      if (dom.smallTouchTargets > 0) mobileIssues.push(`Small touch targets under 40px (${dom.smallTouchTargets} controls)`);
-      if (dom.buttonsOutsideViewport > 0) mobileIssues.push(`Buttons outside viewport (${dom.buttonsOutsideViewport})`);
-      if (dom.imagesOverflowingContainers > 0) mobileIssues.push(`Images overflowing containers (${dom.imagesOverflowingContainers})`);
-      if (dom.brokenCardLayouts > 0) mobileIssues.push(`Broken/clipped card layouts (${dom.brokenCardLayouts})`);
-      if (dom.formUsabilityIssues > 0) mobileIssues.push(`Mobile form usability issues (${dom.formUsabilityIssues})`);
-      if (!touchCheck.touchInteractionPassed) mobileIssues.push('Touch interaction failed');
-      if (mobileJsErrors > 0) mobileIssues.push(`Mobile JS errors (${mobileJsErrors})`);
-      if (dom.brokenImages > 0) mobileIssues.push(`Broken images on mobile (${dom.brokenImages})`);
 
-      const stabilityScore = Math.round(
-        Math.max(
-          0,
-          Math.min(
-            100,
-            100 -
+        desktopResult = {
+          tested: true,
+          viewport: '1440x900',
+          loadingTimeMs,
+          issues: desktopIssues,
+          responsiveness: {
+            desktopOverflowPx: dom.horizontalOverflowPx,
+            laptopOverflowPx,
+            tabletOverflowPx,
+            metaViewportPresent: dom.metaViewportPresent,
+            responsiveScore,
+          },
+          navigation: {
+            navLinksCount: dom.navLinksCount,
+            interactiveControlsCount: dom.interactiveControlsCount,
+            hasNavLandmark: dom.hasNavLandmark,
+            navWrappedOrClipped: dom.navWrappedOrClipped,
+            brokenLinks,
+            navigationScore,
+          },
+          layout: {
+            hasNavLandmark: dom.hasNavLandmark,
+            hasMainLandmark: dom.hasMainLandmark,
+            hasFooterLandmark: dom.hasFooterLandmark,
+            poorVisualHierarchy: dom.poorVisualHierarchy,
+            excessiveWhitespace: dom.excessiveWhitespace,
+            inconsistentSpacing: dom.inconsistentSpacing,
+            brokenGridLayouts: dom.brokenGridLayouts,
+            improperAlignmentCount: dom.improperAlignmentCount,
+            incorrectMaxWidthCount: dom.incorrectMaxWidthCount,
+            layoutConsistencyScore,
+          },
+          stability: {
+            jsErrors: desktopJsErrors,
+            brokenImages: dom.brokenImages,
+            failedRequests: desktopFailedRequests,
+            brokenLinks,
+            pageLoadFailed,
+            stabilityScore,
+          },
+        };
+      } catch (err) {
+        desktopResult = {
+          tested: false,
+          viewport: '1440x900',
+          error: err.message,
+          issues: [`Desktop audit failed: ${err.message}`],
+        };
+      } finally {
+        await desktopCtx.close();
+      }
+    } finally {
+      await desktopBrowser.close();
+    }
+    console.log(`[Playwright] Desktop capture done: ${safeUrl}`);
+
+    const [desktopUrl, fullPageUrl, tabletUrl, laptopUrl] = await Promise.all([
+      desktopBuffer
+        ? auditRepository.uploadScreenshot(auditId, site.slot, 'desktop-1440.png', desktopBuffer)
+        : null,
+      fullPageBuffer
+        ? auditRepository.uploadScreenshot(auditId, site.slot, 'full-page.png', fullPageBuffer)
+        : null,
+      tabletBuffer
+        ? auditRepository.uploadScreenshot(auditId, site.slot, 'tablet-768.png', tabletBuffer)
+        : null,
+      laptopBuffer
+        ? auditRepository.uploadScreenshot(auditId, site.slot, 'laptop-1024.png', laptopBuffer)
+        : null,
+    ]);
+    fullPageBuffer = null;
+    tabletBuffer = null;
+    laptopBuffer = null;
+
+    // =========================================================================
+    // 2. INDEPENDENT MOBILE AUDIT (390x844) + Small Mobile (360x800)
+    // =========================================================================
+    let mobileResult;
+    let mobileBuffer = null;
+    let smallMobileBuffer = null;
+
+    let mobileJsErrors = 0;
+    let mobileFailedRequests = 0;
+
+    console.log(`[Playwright] Mobile capture start: ${safeUrl}`);
+    const mobileBrowser = await launchChromiumBrowser();
+    try {
+      const mobileCtx = await createSafeContext(mobileBrowser, VIEWPORTS.mobile, true, hostCache);
+      try {
+        const mobilePage = await mobileCtx.newPage();
+        mobilePage.setDefaultTimeout(env.browserTimeoutMs);
+
+        mobilePage.on('pageerror', () => {
+          mobileJsErrors += 1;
+        });
+        mobilePage.on('console', (msg) => {
+          if (msg.type() === 'error') mobileJsErrors += 1;
+        });
+        mobilePage.on('requestfailed', () => {
+          mobileFailedRequests += 1;
+        });
+
+        const { response, loadingTimeMs } = await navigateAndSettle(mobilePage, safeUrl);
+        const pageLoadFailed = !response || response.status() >= 400;
+
+        mobileBuffer = await mobilePage.screenshot({ type: 'png', fullPage: false });
+        const dom = await inspectMobileDom(mobilePage);
+        const brokenLinks = await sampleBrokenLinks(mobilePage);
+        const touchCheck = await testMobileTouchInteraction(mobilePage);
+
+        // Small mobile viewport check (360x800)
+        await mobilePage.setViewportSize(VIEWPORTS.smallMobile);
+        await mobilePage.waitForTimeout(350);
+        const smallMobileOverflowPx = await measureViewportOverflow(mobilePage);
+        smallMobileBuffer = await mobilePage.screenshot({ type: 'png', fullPage: false });
+
+        const mobileIssues = [];
+        if (dom.horizontalOverflowPx > 0 || smallMobileOverflowPx > 0) {
+          mobileIssues.push(
+            `Horizontal overflow (${dom.horizontalOverflowPx}px @390px, ${smallMobileOverflowPx}px @360px)`
+          );
+        }
+        if (dom.contentOverflowCount > 0) mobileIssues.push(`Content overflowing viewport (${dom.contentOverflowCount} elements)`);
+        if (dom.brokenResponsiveNav) mobileIssues.push('Navigation menu wrapping or missing mobile toggle');
+        if (dom.overlappingComponents > 0) mobileIssues.push(`Overlapping interactive components (${dom.overlappingComponents})`);
+        if (dom.smallFontCount > 0) mobileIssues.push(`Small text under 12px (${dom.smallFontCount} elements)`);
+        if (dom.smallTouchTargets > 0) mobileIssues.push(`Small touch targets under 40px (${dom.smallTouchTargets} controls)`);
+        if (dom.buttonsOutsideViewport > 0) mobileIssues.push(`Buttons outside viewport (${dom.buttonsOutsideViewport})`);
+        if (dom.imagesOverflowingContainers > 0) mobileIssues.push(`Images overflowing containers (${dom.imagesOverflowingContainers})`);
+        if (dom.brokenCardLayouts > 0) mobileIssues.push(`Broken/clipped card layouts (${dom.brokenCardLayouts})`);
+        if (dom.formUsabilityIssues > 0) mobileIssues.push(`Mobile form usability issues (${dom.formUsabilityIssues})`);
+        if (!touchCheck.touchInteractionPassed) mobileIssues.push('Touch interaction failed');
+        if (mobileJsErrors > 0) mobileIssues.push(`Mobile JS errors (${mobileJsErrors})`);
+        if (dom.brokenImages > 0) mobileIssues.push(`Broken images on mobile (${dom.brokenImages})`);
+
+        const stabilityScore = Math.round(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              100 -
               (pageLoadFailed ? 45 : 0) -
               Math.min(30, mobileJsErrors * 6) -
               Math.min(30, dom.brokenImages * 10) -
               Math.min(20, mobileFailedRequests * 4) -
               Math.min(20, brokenLinks * 5)
+            )
           )
-        )
-      );
+        );
 
-      const responsivePenalty =
-        (dom.metaViewportPresent ? 0 : 25) +
-        Math.min(35, dom.horizontalOverflowPx * 0.6) +
-        Math.min(25, smallMobileOverflowPx * 0.5) +
-        Math.min(20, dom.contentOverflowCount * 3) +
-        Math.min(15, dom.imagesOverflowingContainers * 5) +
-        Math.min(15, dom.buttonsOutsideViewport * 5);
+        const responsivePenalty =
+          (dom.metaViewportPresent ? 0 : 25) +
+          Math.min(35, dom.horizontalOverflowPx * 0.6) +
+          Math.min(25, smallMobileOverflowPx * 0.5) +
+          Math.min(20, dom.contentOverflowCount * 3) +
+          Math.min(15, dom.imagesOverflowingContainers * 5) +
+          Math.min(15, dom.buttonsOutsideViewport * 5);
 
-      const responsiveScore = Math.round(Math.max(0, Math.min(100, 100 - responsivePenalty)));
+        const responsiveScore = Math.round(Math.max(0, Math.min(100, 100 - responsivePenalty)));
 
-      const navigationScore = Math.round(
-        Math.max(
-          0,
-          Math.min(
-            100,
-            (dom.hasNavLandmark ? 35 : 10) +
+        const navigationScore = Math.round(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              (dom.hasNavLandmark ? 35 : 10) +
               (dom.navLinksCount >= 1 ? 25 : 0) +
               (dom.interactiveControlsCount >= 3 ? 30 : 15) +
               (touchCheck.touchInteractionPassed ? 10 : 0) -
               (dom.brokenResponsiveNav ? 25 : 0) -
               Math.min(25, dom.smallTouchTargets * 2) -
               Math.min(25, brokenLinks * 8)
+            )
           )
-        )
-      );
+        );
 
-      const layoutConsistencyScore = Math.round(
-        Math.max(
-          0,
-          Math.min(
-            100,
-            (dom.hasNavLandmark ? 20 : 8) +
+        const layoutConsistencyScore = Math.round(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              (dom.hasNavLandmark ? 20 : 8) +
               (dom.hasMainLandmark ? 20 : 8) +
               (dom.hasFooterLandmark ? 15 : 6) +
               (dom.horizontalOverflowPx === 0 ? 25 : 5) +
@@ -706,107 +706,107 @@ export async function captureAndInspectSite(auditId, site) {
               (dom.overlappingComponents === 0 ? 10 : 0) -
               Math.min(20, dom.overlappingComponents * 5) -
               Math.min(20, dom.brokenCardLayouts * 5)
+            )
           )
-        )
-      );
+        );
 
-      mobileResult = {
-        tested: true,
-        viewport: '390x844',
-        loadingTimeMs,
-        issues: mobileIssues,
-        touchCheck,
-        responsiveness: {
-          mobileOverflowPx: dom.horizontalOverflowPx,
-          smallMobileOverflowPx,
-          contentOverflowCount: dom.contentOverflowCount,
-          imagesOverflowingContainers: dom.imagesOverflowingContainers,
-          buttonsOutsideViewport: dom.buttonsOutsideViewport,
-          metaViewportPresent: dom.metaViewportPresent,
-          responsiveScore,
-        },
-        navigation: {
-          navLinksCount: dom.navLinksCount,
-          interactiveControlsCount: dom.interactiveControlsCount,
-          hasNavLandmark: dom.hasNavLandmark,
-          brokenResponsiveNav: dom.brokenResponsiveNav,
-          smallTouchTargets: dom.smallTouchTargets,
-          formUsabilityIssues: dom.formUsabilityIssues,
-          brokenLinks,
-          navigationScore,
-        },
-        layout: {
-          hasNavLandmark: dom.hasNavLandmark,
-          hasMainLandmark: dom.hasMainLandmark,
-          hasFooterLandmark: dom.hasFooterLandmark,
-          smallFontCount: dom.smallFontCount,
-          overlappingComponents: dom.overlappingComponents,
-          brokenCardLayouts: dom.brokenCardLayouts,
-          layoutConsistencyScore,
-        },
-        stability: {
-          jsErrors: mobileJsErrors,
-          brokenImages: dom.brokenImages,
-          failedRequests: mobileFailedRequests,
-          brokenLinks,
-          pageLoadFailed,
-          stabilityScore,
-        },
-      };
-    } catch (err) {
-      mobileResult = {
-        tested: false,
-        viewport: '390x844',
-        error: err.message,
-        issues: [`Mobile audit failed: ${err.message}`],
-      };
+        mobileResult = {
+          tested: true,
+          viewport: '390x844',
+          loadingTimeMs,
+          issues: mobileIssues,
+          touchCheck,
+          responsiveness: {
+            mobileOverflowPx: dom.horizontalOverflowPx,
+            smallMobileOverflowPx,
+            contentOverflowCount: dom.contentOverflowCount,
+            imagesOverflowingContainers: dom.imagesOverflowingContainers,
+            buttonsOutsideViewport: dom.buttonsOutsideViewport,
+            metaViewportPresent: dom.metaViewportPresent,
+            responsiveScore,
+          },
+          navigation: {
+            navLinksCount: dom.navLinksCount,
+            interactiveControlsCount: dom.interactiveControlsCount,
+            hasNavLandmark: dom.hasNavLandmark,
+            brokenResponsiveNav: dom.brokenResponsiveNav,
+            smallTouchTargets: dom.smallTouchTargets,
+            formUsabilityIssues: dom.formUsabilityIssues,
+            brokenLinks,
+            navigationScore,
+          },
+          layout: {
+            hasNavLandmark: dom.hasNavLandmark,
+            hasMainLandmark: dom.hasMainLandmark,
+            hasFooterLandmark: dom.hasFooterLandmark,
+            smallFontCount: dom.smallFontCount,
+            overlappingComponents: dom.overlappingComponents,
+            brokenCardLayouts: dom.brokenCardLayouts,
+            layoutConsistencyScore,
+          },
+          stability: {
+            jsErrors: mobileJsErrors,
+            brokenImages: dom.brokenImages,
+            failedRequests: mobileFailedRequests,
+            brokenLinks,
+            pageLoadFailed,
+            stabilityScore,
+          },
+        };
+      } catch (err) {
+        mobileResult = {
+          tested: false,
+          viewport: '390x844',
+          error: err.message,
+          issues: [`Mobile audit failed: ${err.message}`],
+        };
+      } finally {
+        await mobileCtx.close();
+      }
     } finally {
-      await mobileCtx.close();
+      await mobileBrowser.close();
     }
-  } finally {
-    await mobileBrowser.close();
-  }
-  console.log(`[Playwright] Mobile capture done: ${safeUrl}`);
+    console.log(`[Playwright] Mobile capture done: ${safeUrl}`);
 
-  const [mobileUrl, smallMobileUrl] = await Promise.all([
-    mobileBuffer
-      ? auditRepository.uploadScreenshot(auditId, site.slot, 'mobile-390.png', mobileBuffer)
-      : null,
-    smallMobileBuffer
-      ? auditRepository.uploadScreenshot(auditId, site.slot, 'mobile-360.png', smallMobileBuffer)
-      : null,
-  ]);
-  smallMobileBuffer = null;
+    const [mobileUrl, smallMobileUrl] = await Promise.all([
+      mobileBuffer
+        ? auditRepository.uploadScreenshot(auditId, site.slot, 'mobile-390.png', mobileBuffer)
+        : null,
+      smallMobileBuffer
+        ? auditRepository.uploadScreenshot(auditId, site.slot, 'mobile-360.png', smallMobileBuffer)
+        : null,
+    ]);
+    smallMobileBuffer = null;
 
-  return {
-    screenshots: {
-      desktopUrl,
-      mobileUrl,
-      fullPageUrl,
-      tabletUrl,
-      laptopUrl,
-      smallMobileUrl,
-      viewport: {
-        desktop: '1440x900',
-        laptop: '1024x768',
-        tablet: '768x1024',
-        mobile: '390x844',
-        smallMobile: '360x800',
-      },
+        return {
+          screenshots: {
+            desktopUrl,
+            mobileUrl,
+            fullPageUrl,
+            tabletUrl,
+            laptopUrl,
+            smallMobileUrl,
+            viewport: {
+              desktop: '1440x900',
+              laptop: '1024x768',
+              tablet: '768x1024',
+              mobile: '390x844',
+              smallMobile: '360x800',
+            },
       capturedAt: new Date().toISOString(),
-    },
-    buffers: {
-      desktopBuffer,
-      mobileBuffer,
-    },
-    desktop: desktopResult,
-    mobile: mobileResult,
-    tablet: {
-      viewport: '768x1024',
-      overflowPx: desktopResult?.responsiveness?.tabletOverflowPx ?? null,
-      laptopOverflowPx: desktopResult?.responsiveness?.laptopOverflowPx ?? null,
-      screenshotUrl: tabletUrl,
-      laptopScreenshotUrl: laptopUrl,
-    },
-  };
-}
+      },
+      buffers: {
+        desktopBuffer,
+        mobileBuffer,
+      },
+      desktop: desktopResult,
+      mobile: mobileResult,
+      tablet: {
+        viewport: '768x1024',
+        overflowPx: desktopResult?.responsiveness?.tabletOverflowPx ?? null,
+        laptopOverflowPx: desktopResult?.responsiveness?.laptopOverflowPx ?? null,
+        screenshotUrl: tabletUrl,
+        laptopScreenshotUrl: laptopUrl,
+      },
+    };
+  }

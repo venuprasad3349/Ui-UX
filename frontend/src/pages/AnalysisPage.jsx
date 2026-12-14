@@ -7,7 +7,7 @@ import { EmptyAuditState } from '../components/common/EmptyAuditState';
 import { LoadingBanner, LoadingView } from '../components/common/LoadingView';
 import { ProgressBar } from '../components/common/ProgressBar';
 import { ScoreBadge } from '../components/common/ScoreBadge';
-import { DESKTOP_WEIGHTS, MOBILE_WEIGHTS } from '../utils/scoring';
+import { resolveSiteWeightList } from '../utils/scoring';
 
 export function AnalysisPage() {
   const { id } = useParams();
@@ -35,7 +35,7 @@ export function AnalysisPage() {
     {};
 
   const deviceScores = isMobile ? activeSite?.scores?.mobile : activeSite?.scores?.desktop;
-  const weightList = isMobile ? MOBILE_WEIGHTS : DESKTOP_WEIGHTS;
+  const weightList = resolveSiteWeightList(activeSite ? [activeSite] : [], deviceTab);
 
   return (
     <div>

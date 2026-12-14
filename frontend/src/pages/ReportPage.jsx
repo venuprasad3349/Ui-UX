@@ -6,7 +6,7 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyAuditState } from '../components/common/EmptyAuditState';
 import { LoadingView } from '../components/common/LoadingView';
 import { ScoreBadge } from '../components/common/ScoreBadge';
-import { CATEGORY_WEIGHTS, getScoreTier } from '../utils/scoring';
+import { getScoreTier, resolveSiteWeightList } from '../utils/scoring';
 import { auditsApi } from '../api/auditsApi';
 
 function AnimatedNumber({ value, decimals = 1 }) {
@@ -71,6 +71,7 @@ export function ReportPage() {
   const rankedSites = [...sites].sort((a, b) => (b?.scores?.overall ?? -1) - (a?.scores?.overall ?? -1));
   const report = audit?.report || {};
   const winner = rankedSites[0];
+  const activeWeights = resolveSiteWeightList(sites, 'overall');
 
   const handleDownloadPdf = async () => {
     if (!audit) {
@@ -204,7 +205,7 @@ export function ReportPage() {
                     <th className="px-4 py-3">Developer / Website</th>
                     <th className="px-2.5 py-3 text-center">Desktop (40%)</th>
                     <th className="px-2.5 py-3 text-center">Mobile (60%)</th>
-                    {CATEGORY_WEIGHTS.map((cat) => (
+                    {activeWeights.map((cat) => (
                       <th key={cat.key} className="whitespace-nowrap px-2.5 py-3 text-center">
                         {cat.shortLabel}
                       </th>
@@ -239,7 +240,7 @@ export function ReportPage() {
                       <td className="px-2.5 py-3.5 text-center">
                         <AnimatedCellBar score={site.scores?.mobile?.score} />
                       </td>
-                      {CATEGORY_WEIGHTS.map((cat) => (
+                      {activeWeights.map((cat) => (
                         <td key={cat.key} className="px-2.5 py-3.5 text-center">
                           <AnimatedCellBar score={site.scores?.[cat.key]} />
                         </td>
@@ -326,9 +327,9 @@ export function ReportPage() {
                     <ScoreBadge score={site.scores?.overall} size="sm" />
                   </div>
 
-                  {/* Mini animated 8-score pill grid */}
+                  {/* Mini animated score pill grid */}
                   <div className="mb-4 grid grid-cols-4 gap-1.5">
-                    {CATEGORY_WEIGHTS.map((cat) => {
+                    {activeWeights.map((cat) => {
                       const val = site.scores?.[cat.key];
                       const tier = getScoreTier(val);
                       return (
