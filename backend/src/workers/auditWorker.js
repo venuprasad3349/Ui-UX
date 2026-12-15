@@ -1,6 +1,6 @@
 import { runCapturePipeline, runAnalyzePipeline } from '../services/auditPipeline.js';
 
-const [, , mode, auditId, rawConfig] = process.argv;
+const [, , mode, auditId, rawConfig, ...extraFlags] = process.argv;
 
 if (!mode || !auditId) {
   console.error('Usage: node auditWorker.js <capture|analyze> <auditId> [configJson]');
@@ -17,8 +17,9 @@ try {
   if (mode === 'capture') {
     await runCapturePipeline(auditId);
   } else if (mode === 'analyze') {
-    const overrideConfig = rawConfig ? JSON.parse(rawConfig) : null;
-    await runAnalyzePipeline(auditId, overrideConfig);
+    const overrideConfig = rawConfig && rawConfig !== 'null' ? JSON.parse(rawConfig) : null;
+    const forceRefresh = extraFlags.includes('--force-refresh');
+    await runAnalyzePipeline(auditId, overrideConfig, { forceRefresh });
   } else {
     throw new Error(`Unknown worker mode: ${mode}`);
   }

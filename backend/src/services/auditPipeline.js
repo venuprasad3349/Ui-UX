@@ -48,7 +48,7 @@ export async function runCapturePipeline(auditId) {
   }
 }
 
-export async function runAnalyzePipeline(auditId, overrideConfig = null) {
+export async function runAnalyzePipeline(auditId, overrideConfig = null, options = {}) {
   try {
     const audit = await auditRepository.getAuditById(auditId);
     if (!audit) return;
@@ -60,6 +60,19 @@ export async function runAnalyzePipeline(auditId, overrideConfig = null) {
         let currentMetrics = { ...(site.objectiveMetrics || {}) };
         let currentScreenshots = { ...(site.screenshots || {}) };
         let buffers = {};
+        let aiEvaluation = null;
+
+        if (!options.forceRefresh && (!currentScreenshots.desktopUrl || !currentMetrics.desktop?.tested)) {
+          const cached = await auditRepository
+            .findRecentCompletedSite(site.normalizedUrl || site.url, audit.id)
+            .catch(() => null);
+          if (cached) {
+            console.log(`[Analyze] Reusing deterministic baseline for ${site.url} from ${cached.auditId}`);
+            currentScreenshots = cached.screenshots;
+            currentMetrics = cached.objectiveMetrics;
+            aiEvaluation = cached.aiEvaluation;
+          }
+        }
 
         if (
           !currentScreenshots.desktopUrl ||
@@ -120,11 +133,13 @@ export async function runAnalyzePipeline(auditId, overrideConfig = null) {
           },
         };
 
-        const aiEvaluation = await evaluateSiteWithVisionAi(
-          { ...site, screenshots: currentScreenshots },
-          currentMetrics,
-          buffers
-        );
+        if (!aiEvaluation) {
+          aiEvaluation = await evaluateSiteWithVisionAi(
+            { ...site, screenshots: currentScreenshots },
+            currentMetrics,
+            buffers
+          );
+        }
 
         const scores = calculateSiteScores(currentMetrics, aiEvaluation, siteConfig);
 

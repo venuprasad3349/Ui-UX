@@ -105,7 +105,7 @@ export function ComparisonPage() {
 
   const handleRetryPipeline = async () => {
     await triggerCapture();
-    await triggerAnalysis();
+    await triggerAnalysis({ forceRefresh: true });
   };
 
   return (

@@ -50,15 +50,20 @@ export function useAuditDetail(auditId) {
     }
   }, [audit?.id, auditId]);
 
-  const triggerAnalysis = useCallback(async () => {
+  const triggerAnalysis = useCallback(async (options = {}) => {
     const targetId = audit?.id || auditId;
     if (!targetId) return;
     setActionLoading(true);
     setError(null);
     try {
-      const res = await auditsApi.runAnalysis(targetId, (progressAudit) => {
-        if (progressAudit) setAudit(progressAudit);
-      });
+      const res = await auditsApi.runAnalysis(
+        targetId,
+        (progressAudit) => {
+          if (progressAudit) setAudit(progressAudit);
+        },
+        null,
+        options
+      );
       setAudit(res.audit || res);
       return res;
     } catch (err) {

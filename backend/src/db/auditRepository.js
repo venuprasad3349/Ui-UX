@@ -573,4 +573,43 @@ export const auditRepository = {
     await writeLocalStore(store);
     return newAudit;
   },
+
+  async findRecentCompletedSite(normalizedUrl, excludeAuditId = null, maxAgeMs = 6 * 60 * 60 * 1000) {
+    if (!normalizedUrl) return null;
+    const audits = await this.listAudits();
+    const cutoff = Date.now() - maxAgeMs;
+
+    for (const audit of audits) {
+      if (!audit || audit.id === excludeAuditId || audit.status !== 'completed') continue;
+      const updatedMs = Date.parse(audit.updatedAt || audit.createdAt || '');
+      if (!Number.isNaN(updatedMs) && updatedMs < cutoff) continue;
+
+      const match = (audit.sites || []).find((s) => {
+        const siteUrl = s?.normalizedUrl || s?.url;
+        return (
+          siteUrl === normalizedUrl &&
+          s.status === 'completed' &&
+          s.screenshots?.desktopUrl &&
+          s.screenshots?.mobileUrl &&
+          s.objectiveMetrics?.desktop?.tested &&
+          s.objectiveMetrics?.mobile?.tested &&
+          s.objectiveMetrics?.desktop?.lighthouse?.tested &&
+          s.objectiveMetrics?.mobile?.lighthouse?.tested &&
+          s.objectiveMetrics?.desktop?.axe?.tested &&
+          s.objectiveMetrics?.mobile?.axe?.tested &&
+          s.aiEvaluation
+        );
+      });
+
+      if (match) {
+        return {
+          auditId: audit.id,
+          screenshots: match.screenshots,
+          objectiveMetrics: match.objectiveMetrics,
+          aiEvaluation: match.aiEvaluation,
+        };
+      }
+    }
+    return null;
+  },
 };

@@ -99,8 +99,8 @@ async function navigateAndSettle(page, url) {
     waitUntil: 'domcontentloaded',
     timeout: navTimeout,
   });
-  await page.waitForLoadState('load', { timeout: 1500 }).catch(() => { });
-  await page.waitForTimeout(100);
+  await page.waitForLoadState('load', { timeout: 2500 }).catch(() => { });
+  await page.waitForTimeout(250);
   const loadingTimeMs = Date.now() - start;
   return { response, loadingTimeMs };
 }
@@ -508,7 +508,7 @@ export async function captureAndInspectSite(auditId, site) {
         await desktopPage.setViewportSize(VIEWPORTS.desktop);
         const [brokenLinks, desktopAxe] = await Promise.all([
           sampleBrokenLinks(desktopPage, linkCache),
-          analyzeAxeOnPage(desktopPage, 'desktop', minimalScreenshots ? 6000 : 12000),
+          analyzeAxeOnPage(desktopPage, 'desktop', minimalScreenshots ? 10000 : 12000),
         ]);
         console.log(`[Playwright] Desktop dom/axe done (${Date.now() - desktopStepStart}ms): ${safeUrl}`);
 
@@ -715,7 +715,7 @@ export async function captureAndInspectSite(auditId, site) {
         await mobilePage.setViewportSize(VIEWPORTS.mobile);
         const [brokenLinks, mobileAxe] = await Promise.all([
           sampleBrokenLinks(mobilePage, linkCache),
-          analyzeAxeOnPage(mobilePage, 'mobile', minimalScreenshots ? 6000 : 12000),
+          analyzeAxeOnPage(mobilePage, 'mobile', minimalScreenshots ? 10000 : 12000),
         ]);
         console.log(`[Playwright] Mobile dom/axe done (${Date.now() - mobileStepStart}ms): ${safeUrl}`);
 

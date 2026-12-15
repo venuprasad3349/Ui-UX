@@ -50,8 +50,10 @@ export const auditsApi = {
     return data;
   },
 
-  async runAnalysis(id, onProgress, evaluationConfig) {
-    const payload = evaluationConfig ? { evaluationConfig } : {};
+  async runAnalysis(id, onProgress, evaluationConfig, options = {}) {
+    const payload = {};
+    if (evaluationConfig) payload.evaluationConfig = evaluationConfig;
+    if (options?.forceRefresh) payload.forceRefresh = true;
     const { data } = await apiClient.post(`/audits/${id}/analyze`, payload);
     if (data?.async || data?.audit?.status === 'analyzing') {
       return this.pollAuditUntilSettled(id, ['analyzing'], onProgress);

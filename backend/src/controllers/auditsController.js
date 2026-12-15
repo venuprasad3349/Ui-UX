@@ -15,13 +15,17 @@ const VALID_SLOTS = ['A', 'B', 'C', 'D', 'E'];
 const inFlightJobs = new Set();
 let workerChain = Promise.resolve();
 
-function enqueueWorkerJob(jobKey, mode, auditId, extraArg = null) {
+function enqueueWorkerJob(jobKey, mode, auditId, extraArgs = null) {
   inFlightJobs.add(jobKey);
 
   const runWorker = () =>
     new Promise((resolve) => {
       const args = [mode, auditId];
-      if (extraArg) args.push(extraArg);
+      if (Array.isArray(extraArgs)) {
+        args.push(...extraArgs.filter((arg) => arg !== null && arg !== undefined));
+      } else if (extraArgs) {
+        args.push(extraArgs);
+      }
 
       const child = fork(WORKER_PATH, args, {
         env: {
@@ -192,7 +196,13 @@ export async function analyzeAudit(req, res, next) {
 
     const updated = await auditRepository.updateAuditStatus(audit.id, 'analyzing');
     const overrideConfig = req.body?.evaluationConfig ? JSON.stringify(req.body.evaluationConfig) : null;
-    enqueueWorkerJob(`analyze:${auditId}`, 'analyze', auditId, overrideConfig);
+    const forceRefresh = Boolean(req.body?.forceRefresh);
+    const workerArgs = [];
+    if (overrideConfig || forceRefresh) {
+      workerArgs.push(overrideConfig || 'null');
+      if (forceRefresh) workerArgs.push('--force-refresh');
+    }
+    enqueueWorkerJob(`analyze:${auditId}`, 'analyze', auditId, workerArgs);
 
     res.status(202).json({ audit: updated, async: true });
   } catch (err) {
