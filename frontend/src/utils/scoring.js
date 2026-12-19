@@ -31,14 +31,28 @@ export const MOBILE_WEIGHTS = [
   { key: 'stability', label: 'Stability', shortLabel: 'Stability', weight: 0.05, percent: 5 },
 ];
 
-export function computeOverallFromDevices(desktopScore, mobileScore, desktopWeight = 0.4, mobileWeight = 0.6) {
-  const dValid = typeof desktopScore === 'number';
-  const mValid = typeof mobileScore === 'number';
-  if (!dValid && !mValid) return null;
-  if (dValid && !mValid) return Math.round(desktopScore * 10) / 10;
-  if (!dValid && mValid) return Math.round(mobileScore * 10) / 10;
-  const totalW = desktopWeight + mobileWeight > 0 ? desktopWeight + mobileWeight : 1;
-  return Math.round(((desktopScore * desktopWeight + mobileScore * mobileWeight) / totalW) * 10) / 10;
+export function computeOverallFromDevices(
+  desktopScore,
+  mobileScore,
+  desktopWeight = 0.4,
+  mobileWeight = 0.6,
+  tabletScore = null,
+  tabletWeight = 0
+) {
+  const entries = [
+    { score: desktopScore, weight: Number(desktopWeight || 0) },
+    { score: mobileScore, weight: Number(mobileWeight || 0) },
+    { score: tabletScore, weight: Number(tabletWeight || 0) },
+  ].filter((e) => typeof e.score === 'number' && !Number.isNaN(e.score));
+
+  if (entries.length === 0) return null;
+  const active = entries.filter((e) => e.weight > 0);
+  if (active.length === 0) {
+    return Math.round((entries.reduce((s, e) => s + e.score, 0) / entries.length) * 10) / 10;
+  }
+  const totalW = active.reduce((s, e) => s + e.weight, 0);
+  const sum = active.reduce((s, e) => s + e.score * e.weight, 0);
+  return Math.round((sum / totalW) * 10) / 10;
 }
 
 export function resolveSiteWeightList(sites = [], mode = 'overall') {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trophy, ExternalLink, Monitor, Smartphone, AlertTriangle } from 'lucide-react';
+import { Trophy, ExternalLink, Monitor, Smartphone, Tablet, AlertTriangle } from 'lucide-react';
 import {
   computeOverallFromDevices,
   getScoreTier,
@@ -10,17 +10,20 @@ import { ScoreBadge } from '../common/ScoreBadge';
 
 export function SiteComparisonCard({
   site,
-  mode = 'overall', // overall | desktop | mobile
+  mode = 'overall', // overall | desktop | mobile | tablet
   viewportMode = 'desktop',
   isWinner = false,
   desktopWeight = 0.4,
   mobileWeight = 0.6,
+  tabletWeight = 0,
 }) {
   const scores = site?.scores || {};
   const desktopScores = scores.desktop || null;
   const mobileScores = scores.mobile || null;
+  const tabletScores = scores.tablet || null;
 
-  const activeDevice = mode === 'desktop' ? desktopScores : mode === 'mobile' ? mobileScores : null;
+  const activeDevice =
+    mode === 'desktop' ? desktopScores : mode === 'mobile' ? mobileScores : mode === 'tablet' ? tabletScores : null;
   const activeWeightList = resolveSiteWeightList([site], mode);
 
   const displayedScore =
@@ -28,15 +31,27 @@ export function SiteComparisonCard({
       ? desktopScores?.score ?? null
       : mode === 'mobile'
       ? mobileScores?.score ?? null
+      : mode === 'tablet'
+      ? tabletScores?.score ?? null
       : desktopScores && mobileScores
-      ? computeOverallFromDevices(desktopScores.score, mobileScores.score, desktopWeight, mobileWeight)
+      ? computeOverallFromDevices(
+          desktopScores.score,
+          mobileScores.score,
+          desktopWeight,
+          mobileWeight,
+          tabletScores?.score ?? null,
+          tabletWeight
+        )
       : scores.overall ?? null;
 
-  const effectiveViewport = mode === 'mobile' ? 'mobile' : mode === 'desktop' ? 'desktop' : viewportMode;
+  const effectiveViewport =
+    mode === 'mobile' ? 'mobile' : mode === 'tablet' ? 'tablet' : mode === 'desktop' ? 'desktop' : viewportMode;
   const tier = getScoreTier(displayedScore);
   const imageUrl =
     effectiveViewport === 'mobile'
       ? site?.screenshots?.mobileUrl || site?.screenshots?.desktopUrl
+      : effectiveViewport === 'tablet'
+      ? site?.screenshots?.tabletUrl || site?.screenshots?.desktopUrl
       : site?.screenshots?.desktopUrl;
 
   const activeIssues = activeDevice?.issues || [];
@@ -95,22 +110,30 @@ export function SiteComparisonCard({
         </div>
       </div>
 
-      {/* Independent Desktop vs Mobile Score Strip in Overall Mode */}
-      {mode === 'overall' && (desktopScores || mobileScores) && (
-        <div className="grid grid-cols-2 gap-2 border-b border-black/[0.06] bg-[rgb(245,245,247)]/60 px-4 py-2.5 text-xs dark:border-white/[0.08] dark:bg-black/30">
-          <div className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 dark:bg-[#1d1d1f]">
-            <span className="inline-flex items-center gap-1 text-[11px] text-[#0000008f] dark:text-[#f5f5f7]/60">
-              <Monitor className="h-3 w-3" /> Desktop
+      {/* Independent Desktop vs Tablet vs Mobile Score Strip in Overall Mode */}
+      {mode === 'overall' && (desktopScores || mobileScores || tabletScores) && (
+        <div className="grid grid-cols-3 gap-1.5 border-b border-black/[0.06] bg-[rgb(245,245,247)]/60 px-3 py-2.5 text-xs dark:border-white/[0.08] dark:bg-black/30">
+          <div className="flex items-center justify-between rounded-lg bg-white px-2 py-1.5 dark:bg-[#1d1d1f]">
+            <span className="inline-flex items-center gap-1 text-[10px] text-[#0000008f] dark:text-[#f5f5f7]/60">
+              <Monitor className="h-3 w-3" /> Desk
             </span>
-            <span className="font-mono font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
+            <span className="font-mono text-[11px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
               {desktopScores?.tested === false ? 'Not Tested' : desktopScores?.score ?? 'Not Tested'}
             </span>
           </div>
-          <div className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 dark:bg-[#1d1d1f]">
-            <span className="inline-flex items-center gap-1 text-[11px] text-[#0000008f] dark:text-[#f5f5f7]/60">
-              <Smartphone className="h-3 w-3" /> Mobile
+          <div className="flex items-center justify-between rounded-lg bg-white px-2 py-1.5 dark:bg-[#1d1d1f]">
+            <span className="inline-flex items-center gap-1 text-[10px] text-[#0000008f] dark:text-[#f5f5f7]/60">
+              <Tablet className="h-3 w-3" /> Tab
             </span>
-            <span className="font-mono font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
+            <span className="font-mono text-[11px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
+              {tabletScores?.tested ? tabletScores?.score ?? 'Not Tested' : 'Not Tested'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between rounded-lg bg-white px-2 py-1.5 dark:bg-[#1d1d1f]">
+            <span className="inline-flex items-center gap-1 text-[10px] text-[#0000008f] dark:text-[#f5f5f7]/60">
+              <Smartphone className="h-3 w-3" /> Mob
+            </span>
+            <span className="font-mono text-[11px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
               {mobileScores?.tested === false ? 'Not Tested' : mobileScores?.score ?? 'Not Tested'}
             </span>
           </div>

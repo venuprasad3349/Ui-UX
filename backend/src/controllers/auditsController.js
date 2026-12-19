@@ -6,6 +6,16 @@ import { assertSafePublicUrl } from '../security/urlGuard.js';
 import { rankSites } from '../services/scoringService.js';
 import { buildComparisonReport } from '../services/reportService.js';
 import { streamAuditReportPdf } from '../services/pdfService.js';
+import {
+  compareSitesScreenshotsWithAi,
+  generateSectionRedesignConcept,
+} from '../services/visionAiService.js';
+import {
+  initAuditProgress,
+  getAuditProgress,
+  applyProgressEvent,
+  subscribeAuditEvents,
+} from '../services/progressService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -13,7 +23,20 @@ const WORKER_PATH = path.resolve(__dirname, '../workers/auditWorker.js');
 
 const VALID_SLOTS = ['A', 'B', 'C', 'D', 'E'];
 const inFlightJobs = new Set();
-let workerChain = Promise.resolve();
+const MAX_CONCURRENT_WORKERS = process.env.RENDER === 'true' ? 1 : 2;
+let activeWorkers = 0;
+const workerQueue = [];
+
+function drainWorkerQueue() {
+  while (activeWorkers < MAX_CONCURRENT_WORKERS && workerQueue.length > 0) {
+    const task = workerQueue.shift();
+    activeWorkers += 1;
+    task().finally(() => {
+      activeWorkers -= 1;
+      drainWorkerQueue();
+    });
+  }
+}
 
 function enqueueWorkerJob(jobKey, mode, auditId, extraArgs = null) {
   inFlightJobs.add(jobKey);
@@ -32,12 +55,26 @@ function enqueueWorkerJob(jobKey, mode, auditId, extraArgs = null) {
           ...process.env,
           NODE_OPTIONS: '--max-old-space-size=128',
         },
-        stdio: 'inherit',
+        stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+      });
+
+      child.on('message', (msg) => {
+        if (msg?.type === 'audit:progress' && msg.payload) {
+          applyProgressEvent(msg.payload);
+        }
       });
 
       child.on('error', async (err) => {
         console.error(`[Worker spawn error] ${jobKey}:`, err);
         await markStaleAuditFailed(auditId, mode, `Failed to start audit worker: ${err.message}`);
+        applyProgressEvent({
+          auditId,
+          status: 'failed',
+          outcome: 'failed',
+          stage: 'failed',
+          stageLabel: 'Failed',
+          message: `Worker failed to start: ${err.message}`,
+        });
         resolve();
       });
 
@@ -49,16 +86,22 @@ function enqueueWorkerJob(jobKey, mode, auditId, extraArgs = null) {
               : `Audit worker exited unexpectedly (code=${code}, signal=${signal}).`;
           console.error(`[Worker exit] ${jobKey}: ${reason}`);
           await markStaleAuditFailed(auditId, mode, reason);
+          applyProgressEvent({
+            auditId,
+            status: 'failed',
+            outcome: 'failed',
+            stage: 'failed',
+            stageLabel: 'Failed',
+            message: reason,
+          });
         }
+        inFlightJobs.delete(jobKey);
         resolve();
       });
     });
 
-  workerChain = workerChain
-    .then(runWorker, runWorker)
-    .finally(() => {
-      inFlightJobs.delete(jobKey);
-    });
+  workerQueue.push(runWorker);
+  drainWorkerQueue();
 }
 
 async function markStaleAuditFailed(auditId, mode, reason) {
@@ -87,9 +130,13 @@ async function markStaleAuditFailed(auditId, mode, reason) {
 export async function listAudits(req, res, next) {
   try {
     const audits = await auditRepository.listAudits();
+    const enriched = audits.map((a) => ({
+      ...a,
+      progress: getAuditProgress(a.id, a),
+    }));
     res.json({
       storageMode: auditRepository.storageMode(),
-      audits,
+      audits: enriched,
     });
   } catch (err) {
     next(err);
@@ -155,7 +202,32 @@ export async function getAudit(req, res, next) {
     if (!audit) {
       return res.status(404).json({ error: 'Audit not found.' });
     }
-    res.json({ audit });
+    const progress = getAuditProgress(audit.id, audit);
+    res.json({ audit: { ...audit, progress, outcome: progress?.outcome || audit.status } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getAuditProgressSnapshot(req, res, next) {
+  try {
+    const audit = await auditRepository.getAuditById(req.params.id);
+    if (!audit) {
+      return res.status(404).json({ error: 'Audit not found.' });
+    }
+    res.json({ progress: getAuditProgress(audit.id, audit) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function streamAuditEvents(req, res, next) {
+  try {
+    const audit = await auditRepository.getAuditById(req.params.id);
+    if (!audit) {
+      return res.status(404).json({ error: 'Audit not found.' });
+    }
+    subscribeAuditEvents(audit.id, req, res, audit);
   } catch (err) {
     next(err);
   }
@@ -170,13 +242,17 @@ export async function captureAuditScreenshots(req, res, next) {
     }
 
     if (inFlightJobs.has(`capture:${auditId}`)) {
-      return res.status(202).json({ audit, async: true });
+      return res.status(202).json({
+        audit: { ...audit, progress: getAuditProgress(audit.id, audit) },
+        async: true,
+      });
     }
 
     const updated = await auditRepository.updateAuditStatus(audit.id, 'capturing');
+    const progress = initAuditProgress(updated, 'capture');
     enqueueWorkerJob(`capture:${auditId}`, 'capture', auditId);
 
-    res.status(202).json({ audit: updated, async: true });
+    res.status(202).json({ audit: { ...updated, progress }, async: true });
   } catch (err) {
     next(err);
   }
@@ -191,7 +267,10 @@ export async function analyzeAudit(req, res, next) {
     }
 
     if (inFlightJobs.has(`analyze:${auditId}`)) {
-      return res.status(202).json({ audit, async: true });
+      return res.status(202).json({
+        audit: { ...audit, progress: getAuditProgress(audit.id, audit) },
+        async: true,
+      });
     }
 
     const updated = await auditRepository.updateAuditStatus(audit.id, 'analyzing');
@@ -202,9 +281,33 @@ export async function analyzeAudit(req, res, next) {
       workerArgs.push(overrideConfig || 'null');
       if (forceRefresh) workerArgs.push('--force-refresh');
     }
+    const progress = initAuditProgress(updated, 'analyze');
     enqueueWorkerJob(`analyze:${auditId}`, 'analyze', auditId, workerArgs);
 
-    res.status(202).json({ audit: updated, async: true });
+    res.status(202).json({ audit: { ...updated, progress }, async: true });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function retryFailedAudit(req, res, next) {
+  const auditId = req.params.id;
+  try {
+    const audit = await auditRepository.getAuditById(auditId);
+    if (!audit) {
+      return res.status(404).json({ error: 'Audit not found.' });
+    }
+    if (inFlightJobs.has(`analyze:${auditId}`)) {
+      return res.status(202).json({
+        audit: { ...audit, progress: getAuditProgress(audit.id, audit) },
+        async: true,
+      });
+    }
+
+    const updated = await auditRepository.updateAuditStatus(audit.id, 'analyzing', { errorMessage: null });
+    const progress = initAuditProgress(updated, 'analyze');
+    enqueueWorkerJob(`analyze:${auditId}`, 'analyze', auditId, ['null', '--force-refresh', '--only-incomplete']);
+    res.status(202).json({ audit: { ...updated, progress }, async: true });
   } catch (err) {
     next(err);
   }
@@ -328,7 +431,11 @@ export async function compareSelectedAudits(req, res, next) {
       sites: ranked,
     });
 
-    const report = buildComparisonReport(created);
+    const screenshotComparison =
+      created.sites?.length >= 2
+        ? await compareSitesScreenshotsWithAi(created.sites).catch(() => null)
+        : null;
+    const report = buildComparisonReport({ ...created, screenshotComparison });
     await auditRepository.saveComparisonReport(created.id, report);
 
     const winnerSite = created.sites.find((s) => s.slot === report.winnerSlot);
@@ -338,6 +445,97 @@ export async function compareSelectedAudits(req, res, next) {
     });
 
     res.status(201).json({ audit: finalAudit });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getDeveloperLeaderboard(req, res, next) {
+  try {
+    const audits = await auditRepository.listAudits();
+    const entries = [];
+    for (const audit of audits) {
+      if (audit.status !== 'completed') continue;
+      for (const site of audit.sites || []) {
+        if (site.status !== 'completed' || typeof site.scores?.overall !== 'number') continue;
+        entries.push({
+          auditId: audit.id,
+          auditTitle: audit.title,
+          createdAt: audit.createdAt,
+          slot: site.slot,
+          developerLabel: site.developerLabel,
+          url: site.url,
+          overall: site.scores?.overall ?? null,
+          desktopScore: site.scores?.desktop?.score ?? null,
+          mobileScore: site.scores?.mobile?.score ?? null,
+          tabletScore: site.scores?.tablet?.score ?? null,
+          visualDesign: site.scores?.visualDesign ?? null,
+          userExperience: site.scores?.userExperience ?? null,
+          accessibility: site.scores?.accessibility ?? null,
+          performance: site.scores?.performance ?? null,
+          navigationFunctionality: site.scores?.navigationFunctionality ?? null,
+          stability: site.scores?.stability ?? null,
+          designDnaScore: site.objectiveMetrics?.designDna?.consistencyScore ?? null,
+          uxCompletionRate: site.objectiveMetrics?.uxJourneys?.overallCompletionRate ?? null,
+          bugCount: site.objectiveMetrics?.bugReport?.total ?? null,
+        });
+      }
+    }
+    entries.sort((a, b) => (b.overall ?? -1) - (a.overall ?? -1));
+    const leaderboard = entries.map((item, idx) => ({ rank: idx + 1, ...item }));
+    res.json({ totalEntries: leaderboard.length, leaderboard });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function runAuditScreenshotComparison(req, res, next) {
+  try {
+    const audit = await auditRepository.getAuditById(req.params.id);
+    if (!audit) {
+      return res.status(404).json({ error: 'Audit not found.' });
+    }
+    const completedSites = (audit.sites || []).filter((s) => s.status === 'completed');
+    const comparison = await compareSitesScreenshotsWithAi(completedSites);
+    const updatedReport = buildComparisonReport({
+      ...audit,
+      sites: completedSites,
+      screenshotComparison: comparison,
+    });
+    await auditRepository.saveComparisonReport(audit.id, updatedReport);
+    res.json({ auditId: audit.id, screenshotComparison: comparison });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function generateSiteRedesign(req, res, next) {
+  try {
+    const { id, slot } = req.params;
+    const audit = await auditRepository.getAuditById(id);
+    if (!audit) {
+      return res.status(404).json({ error: 'Audit not found.' });
+    }
+    const site = (audit.sites || []).find((s) => s.slot.toUpperCase() === String(slot).toUpperCase());
+    if (!site) {
+      return res.status(404).json({ error: `Website slot "${slot}" not found in audit.` });
+    }
+    const { section, viewport, issueHint } = req.body || {};
+    const concept = await generateSectionRedesignConcept(site, { section, viewport, issueHint });
+    const existingConcepts = Array.isArray(site.aiEvaluation?.redesignConcepts)
+      ? site.aiEvaluation.redesignConcepts
+      : [];
+    const nextAiEvaluation = {
+      ...(site.aiEvaluation || {}),
+      redesignConcepts: [concept, ...existingConcepts].slice(0, 8),
+    };
+    await auditRepository.updateSite(audit.id, site.id, { aiEvaluation: nextAiEvaluation });
+    res.status(201).json({
+      auditId: audit.id,
+      slot: site.slot,
+      concept,
+      redesignConcepts: nextAiEvaluation.redesignConcepts,
+    });
   } catch (err) {
     next(err);
   }

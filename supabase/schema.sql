@@ -32,19 +32,19 @@ create table if not exists public.audit_sites (
 
   -- Screenshots (URLs to Supabase Storage or backend /uploads)
   screenshots jsonb not null default '{}'::jsonb,
-  -- Expected shape: { desktopUrl, mobileUrl, fullPageUrl, capturedAt, viewport }
+  -- Expected shape: { desktopUrl, laptopUrl, tabletUrl, mobileUrl, smallMobileUrl, fullPageUrl, capturedAt, viewport }
 
-  -- Objective Technical Measurements (Playwright + Lighthouse + axe-core)
+  -- Objective Technical Measurements (Playwright + Lighthouse + axe-core + Keyboard + Design DNA + UX Journeys + Bug Hunter)
   objective_metrics jsonb not null default '{}'::jsonb,
-  -- Expected shape: { lighthouse: {...}, axe: {...}, responsiveness: {...}, stability: {...} }
+  -- Expected shape: { desktop: {...}, mobile: {...}, tablet: {...}, viewports: {...}, designDna: {...}, uxJourneys: {...}, bugReport: {...}, visualHotspots: {...} }
 
-  -- AI Vision Design Evaluation
+  -- AI Vision Design Evaluation & Redesign Concepts
   ai_evaluation jsonb not null default '{}'::jsonb,
-  -- Expected shape: { visualDesign: {...}, userExperience: {...}, responsivenessAssessment: {...}, strengths: [], weaknesses: [], improvements: [], provider, model }
+  -- Expected shape: { desktop: {...}, mobile: {...}, tablet: {...}, visualRegions: [], componentInconsistencies: [], designDnaAssessment, structuredRecommendations: [], redesignConcepts: [], strengths: [], weaknesses: [], improvements: [], provider, model }
 
   -- Weighted Category & Overall Scores (0-100)
   scores jsonb not null default '{}'::jsonb,
-  -- Expected shape: { visualDesign, userExperience, responsiveness, performance, accessibility, stability, overall, rank }
+  -- Expected shape: { overall, desktop: {...}, mobile: {...}, tablet: {...}, visualDesign, userExperience, layoutConsistency, responsiveness, navigationFunctionality, accessibility, performance, stability, weights, config, rank }
 
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),

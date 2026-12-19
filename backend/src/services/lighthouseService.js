@@ -80,6 +80,43 @@ export async function collectVitalsFromPage(page, device = 'desktop', wallLoadMs
         tbtMs: Math.round(v.tbtMs || 0),
         inpMs: Math.round(v.maxLongTaskMs || Math.min(350, (v.tbtMs || 0) * 0.5)),
         loadingTimeMs: navLoad || 0,
+        resources: (() => {
+          try {
+            const entries = performance.getEntriesByType('resource') || [];
+            let totalTransferBytes = 0;
+            let slowResourcesCount = 0;
+            let renderBlockingCount = 0;
+            const normalized = entries.slice(0, 120).map((r) => {
+              const transferBytes = r.transferSize || r.encodedBodySize || 0;
+              totalTransferBytes += transferBytes;
+              const dur = Math.round(r.duration || 0);
+              if (dur >= 500) slowResourcesCount += 1;
+              if (r.renderBlockingStatus === 'blocking') renderBlockingCount += 1;
+              let shortName = r.name || '';
+              try {
+                const u = new URL(shortName);
+                shortName = `${u.hostname}${u.pathname}`.slice(0, 72);
+              } catch {}
+              return {
+                name: shortName,
+                type: r.initiatorType || 'other',
+                durationMs: dur,
+                transferKb: Math.round((transferBytes / 1024) * 10) / 10,
+                renderBlocking: r.renderBlockingStatus === 'blocking',
+              };
+            });
+            return {
+              totalRequests: entries.length,
+              totalTransferKb: Math.round((totalTransferBytes / 1024) * 10) / 10,
+              slowResourcesCount,
+              renderBlockingCount,
+              slowestResources: [...normalized].sort((a, b) => b.durationMs - a.durationMs).slice(0, 6),
+              largestResources: [...normalized].sort((a, b) => b.transferKb - a.transferKb).slice(0, 6),
+            };
+          } catch {
+            return null;
+          }
+        })(),
       };
     });
 
@@ -87,7 +124,7 @@ export async function collectVitalsFromPage(page, device = 'desktop', wallLoadMs
     const lcpMs = raw.lcpMs > 0 ? raw.lcpMs : Math.round(loadingTimeMs * 0.8);
     const fcpMs = raw.fcpMs > 0 ? raw.fcpMs : Math.round(loadingTimeMs * 0.45);
     const tbtMs = isMobile ? Math.round(raw.tbtMs * 1.35) : raw.tbtMs;
-    const inpMs = isMobile ? Math.round(raw.inpMs * 1.25) : raw.inpMs;
+    const inpMs = raw.inpMs > 0 ? (isMobile ? Math.round(raw.inpMs * 1.25) : raw.inpMs) : null;
 
     const lcpScore = scoreMetricCurve(lcpMs, isMobile ? 2500 : 2000, isMobile ? 4500 : 4000);
     const tbtScore = scoreMetricCurve(tbtMs, 200, 600);
@@ -108,6 +145,7 @@ export async function collectVitalsFromPage(page, device = 'desktop', wallLoadMs
       inpMs,
       tbtMs,
       loadingTimeMs,
+      resources: raw.resources,
     };
   } catch (err) {
     return {
@@ -239,19 +277,49 @@ async function runSingleLighthousePass(safeUrl, port, device = 'desktop') {
   const perfScore = Math.round((lhr?.categories?.performance?.score ?? 0) * 100);
   const audits = lhr?.audits || {};
 
+  const networkItems = audits['network-requests']?.details?.items || [];
+  const slowItems = networkItems
+    .filter((i) => (i.networkEndTime ?? 0) - (i.networkRequestTime ?? 0) > 450)
+    .slice(0, 6)
+    .map((i) => ({
+      name: String(i.url || '').replace(/^https?:\/\//i, '').slice(0, 72),
+      type: i.resourceType || 'other',
+      durationMs: Math.round((i.networkEndTime ?? 0) - (i.networkRequestTime ?? 0)),
+      transferKb: Math.round(((i.transferSize || 0) / 1024) * 10) / 10,
+      renderBlocking: false,
+    }));
+  const inpVal =
+    audits['interaction-to-next-paint']?.numericValue ??
+    audits['max-potential-fid']?.numericValue ??
+    null;
+
   return {
     performanceScore: perfScore,
     lcpMs: Math.round(audits['largest-contentful-paint']?.numericValue ?? 0),
     cls: Number((audits['cumulative-layout-shift']?.numericValue ?? 0).toFixed(3)),
-    inpMs: Math.round(
-      audits['interaction-to-next-paint']?.numericValue ??
-        audits['max-potential-fid']?.numericValue ??
-        0
-    ),
+    inpMs: inpVal !== null ? Math.round(inpVal) : null,
     tbtMs: Math.round(audits['total-blocking-time']?.numericValue ?? 0),
     loadingTimeMs: Math.round(
       audits['interactive']?.numericValue ?? audits['speed-index']?.numericValue ?? 0
     ),
+    resources: {
+      totalRequests: networkItems.length,
+      totalTransferKb: Math.round(
+        networkItems.reduce((sum, i) => sum + (i.transferSize || 0), 0) / 1024
+      ),
+      slowResourcesCount: slowItems.length,
+      renderBlockingCount: audits['render-blocking-resources']?.details?.items?.length ?? 0,
+      slowestResources: slowItems,
+      largestResources: [...networkItems]
+        .sort((a, b) => (b.transferSize || 0) - (a.transferSize || 0))
+        .slice(0, 6)
+        .map((i) => ({
+          name: String(i.url || '').replace(/^https?:\/\//i, '').slice(0, 72),
+          type: i.resourceType || 'other',
+          durationMs: Math.round((i.networkEndTime ?? 0) - (i.networkRequestTime ?? 0)),
+          transferKb: Math.round(((i.transferSize || 0) / 1024) * 10) / 10,
+        })),
+    },
   };
 }
 
@@ -299,9 +367,13 @@ export async function runDeviceLighthouseAudit(rawUrl, device = 'desktop') {
       performanceScore: Math.round((pass1.performanceScore + pass2.performanceScore) / 2),
       lcpMs: Math.round((pass1.lcpMs + pass2.lcpMs) / 2),
       cls: Number(((pass1.cls + pass2.cls) / 2).toFixed(3)),
-      inpMs: Math.round((pass1.inpMs + pass2.inpMs) / 2),
+      inpMs:
+        pass1.inpMs !== null && pass2.inpMs !== null
+          ? Math.round((pass1.inpMs + pass2.inpMs) / 2)
+          : pass1.inpMs ?? pass2.inpMs ?? null,
       tbtMs: Math.round((pass1.tbtMs + pass2.tbtMs) / 2),
       loadingTimeMs: Math.round((pass1.loadingTimeMs + pass2.loadingTimeMs) / 2),
+      resources: pass1.resources || pass2.resources || null,
     };
   } catch (err) {
     return {

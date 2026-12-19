@@ -106,7 +106,37 @@ export function buildComparisonReport(audit) {
     desktopImprovements: s.aiEvaluation?.desktop?.improvements || [],
     mobileImprovements: s.aiEvaluation?.mobile?.improvements || [],
     improvements: s.aiEvaluation?.improvements || [],
+    structuredRecommendations: s.aiEvaluation?.structuredRecommendations || [],
   }));
+
+  const uxJourneySummary = ranked.map((s) => ({
+    slot: s.slot,
+    developerLabel: s.developerLabel,
+    completionRate: s.objectiveMetrics?.uxJourneys?.overallCompletionRate ?? null,
+    desktopRate: s.objectiveMetrics?.uxJourneys?.desktop?.taskCompletionRate ?? null,
+    mobileRate: s.objectiveMetrics?.uxJourneys?.mobile?.taskCompletionRate ?? null,
+  }));
+
+  const designDnaSummary = ranked.map((s) => ({
+    slot: s.slot,
+    developerLabel: s.developerLabel,
+    consistencyScore: s.objectiveMetrics?.designDna?.consistencyScore ?? null,
+    primaryColor: s.objectiveMetrics?.designDna?.primaryColor || null,
+    summary: s.objectiveMetrics?.designDna?.summary || null,
+  }));
+
+  const bugCountsBySeverity = ranked.reduce(
+    (acc, s) => {
+      const sev = s.objectiveMetrics?.bugReport?.bySeverity || {};
+      acc.Critical += sev.Critical || 0;
+      acc.High += sev.High || 0;
+      acc.Medium += sev.Medium || 0;
+      acc.Low += sev.Low || 0;
+      acc.total += s.objectiveMetrics?.bugReport?.total || 0;
+      return acc;
+    },
+    { total: 0, Critical: 0, High: 0, Medium: 0, Low: 0 }
+  );
 
   const bestVisual = categoryWinners.visualDesign;
   const bestUx = categoryWinners.userExperience;
@@ -115,6 +145,7 @@ export function buildComparisonReport(audit) {
   const bestNav = categoryWinners.navigationFunctionality;
 
   return {
+    outcome: audit.outcome || 'completed',
     winnerSlot: winner?.slot || null,
     winnerDeveloper: winner?.developerLabel || null,
     winnerReasons,
@@ -126,6 +157,7 @@ export function buildComparisonReport(audit) {
       overall: s.scores?.overall ?? null,
       desktopScore: s.scores?.desktop?.score ?? null,
       mobileScore: s.scores?.mobile?.score ?? null,
+      tabletScore: s.scores?.tablet?.score ?? null,
       scores: s.scores || {},
     })),
     categoryWinners,
@@ -146,6 +178,10 @@ export function buildComparisonReport(audit) {
     },
     technicalIssues,
     recommendations,
+    uxJourneySummary,
+    designDnaSummary,
+    bugCountsBySeverity,
+    screenshotComparison: audit.screenshotComparison || audit.report?.screenshotComparison || null,
     finalRecommendation: winner
       ? sites.length === 1
         ? `Standalone Desktop & Mobile audit completed for ${winner.developerLabel} (Overall ${winner.scores?.overall ?? 'Not Tested'}/100 | Desktop ${winner.scores?.desktop?.score ?? 'Not Tested'} | Mobile ${winner.scores?.mobile?.score ?? 'Not Tested'}).`

@@ -12,6 +12,16 @@ import {
   ChevronDown,
   SlidersHorizontal,
   Settings,
+  Trophy,
+  History,
+  ScanEye,
+  MousePointerClick,
+  MonitorSmartphone,
+  Palette,
+  Bug,
+  ShieldCheck,
+  Gauge,
+  Sparkles,
 } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
 import { useEvaluationSettings } from '../../context/EvaluationSettingsContext';
@@ -53,30 +63,30 @@ export function AppShell({ children }) {
 
   const resolvedId = params.id || latestAuditId;
 
+  const auditLink = (sub) => (resolvedId ? `/audits/${resolvedId}/${sub}` : `/${sub}`);
+
   const navItems = [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard, exact: true },
+    { to: '/', label: 'Overview Dashboard', icon: LayoutDashboard, exact: true },
     { to: '/new', label: 'New Comparison', icon: PlusCircle },
+    { to: '/leaderboard', label: 'Developer Leaderboard', icon: Trophy },
+    { to: '/history', label: 'Audit History', icon: History },
     // Temporarily hidden from sidebar navigation
     // {
     //   to: resolvedId ? `/audits/${resolvedId}/screenshots` : '/screenshots',
     //   label: 'Screenshots',
     //   icon: Camera,
     // },
-    {
-      to: resolvedId ? `/audits/${resolvedId}/analysis` : '/analysis',
-      label: 'UI/UX Analysis',
-      icon: Microscope,
-    },
-    {
-      to: resolvedId ? `/audits/${resolvedId}/compare` : '/compare',
-      label: 'Comparison Grid',
-      icon: Columns3,
-    },
-    {
-      to: resolvedId ? `/audits/${resolvedId}/report` : '/report',
-      label: 'Final Report',
-      icon: FileText,
-    },
+    { to: auditLink('compare'), label: 'Website Comparison', icon: Columns3 },
+    { to: auditLink('visual'), label: 'AI Visual & Redesign', icon: ScanEye },
+    { to: auditLink('journeys'), label: 'UX Journey Testing', icon: MousePointerClick },
+    { to: auditLink('responsive'), label: 'Responsive (5 Views)', icon: MonitorSmartphone },
+    { to: auditLink('design-dna'), label: 'Design DNA', icon: Palette },
+    { to: auditLink('bugs'), label: 'AI Bug Reports', icon: Bug },
+    { to: auditLink('accessibility'), label: 'Accessibility Report', icon: ShieldCheck },
+    { to: auditLink('performance'), label: 'Performance Report', icon: Gauge },
+    { to: auditLink('recommendations'), label: 'AI Recommendations', icon: Sparkles },
+    { to: auditLink('analysis'), label: 'UI/UX Telemetry', icon: Microscope },
+    { to: auditLink('report'), label: 'Final Report', icon: FileText },
     { to: '/settings', label: 'Settings', icon: Settings },
   ];
 

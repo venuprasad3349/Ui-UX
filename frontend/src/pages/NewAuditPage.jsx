@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Trash2, Play, AlertTriangle, Loader2, SlidersHorizontal } from 'lucide-react';
 import { PageHeader } from '../components/layout/PageHeader';
 import { LoadingBanner } from '../components/common/LoadingView';
+import { AuditProgressPanel } from '../components/common/AuditProgressPanel';
 import { validatePublicUrl } from '../utils/urlValidation';
 import { auditsApi } from '../api/auditsApi';
 import { useEvaluationSettings } from '../context/EvaluationSettingsContext';
@@ -34,6 +35,7 @@ export function NewAuditPage() {
   const [submitError, setSubmitError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [pipelineStage, setPipelineStage] = useState('');
+  const [liveProgress, setLiveProgress] = useState(null);
 
   const handleFieldChange = (index, field, value) => {
     setEntries((prev) => prev.map((item, idx) => (idx === index ? { ...item, [field]: value } : item)));
@@ -90,11 +92,13 @@ export function NewAuditPage() {
 
   const handleStartAnalysis = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setSubmitError(null);
     const { valid, normalizedEntries } = validateAll();
     if (!valid) return;
 
     setSubmitting(true);
+    setLiveProgress(null);
     try {
       setPipelineStage('Submitting URLs & validating SSRF policy...');
       const autoTitle =
@@ -108,16 +112,22 @@ export function NewAuditPage() {
       });
       const auditId = created?.audit?.id || created?.id;
 
-      setPipelineStage('Capturing screenshots and running Desktop & Mobile UI/UX audit...');
+      setPipelineStage('Streaming live Playwright, Lighthouse, axe-core & Vision AI progress...');
       await auditsApi.runAnalysis(
         auditId,
-        (progressAudit) => {
+        (progressAudit, snapshot) => {
+          if (snapshot) {
+            setLiveProgress(snapshot);
+          } else if (progressAudit?.progress) {
+            setLiveProgress(progressAudit.progress);
+          }
           const done = (progressAudit?.sites || []).filter(
             (s) => s.status === 'completed' || s.status === 'failed'
           ).length;
           const total = (progressAudit?.sites || []).length;
           setPipelineStage(
-            `Auditing Desktop & Mobile performance, accessibility & UX (${done}/${total} sites completed)...`
+            snapshot?.message ||
+              `Auditing Desktop, Tablet & Mobile performance, accessibility & UX (${done}/${total} sites completed)...`
           );
         },
         evaluationConfig
@@ -254,10 +264,14 @@ export function NewAuditPage() {
         </div>
 
         {submitting && (
-          <LoadingBanner
-            title="Running Automated UI/UX Benchmark Pipeline..."
-            subtitle={pipelineStage}
-          />
+          liveProgress ? (
+            <AuditProgressPanel progress={liveProgress} sseConnected />
+          ) : (
+            <LoadingBanner
+              title="Initializing Real-Time UI/UX Audit Pipeline..."
+              subtitle={pipelineStage}
+            />
+          )
         )}
       </form>
     </div>

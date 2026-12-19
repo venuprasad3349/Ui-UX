@@ -2,6 +2,10 @@ import { apiClient } from './client';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function getBaseUrl() {
+  return import.meta.env.VITE_API_BASE_URL || '/api';
+}
+
 export const auditsApi = {
   async listAudits() {
     const { data } = await apiClient.get('/audits');
@@ -11,6 +15,36 @@ export const auditsApi = {
   async getAudit(id) {
     const { data } = await apiClient.get(`/audits/${id}`);
     return data;
+  },
+
+  async getProgress(id) {
+    const { data } = await apiClient.get(`/audits/${id}/progress`);
+    return data;
+  },
+
+  getEventsUrl(id) {
+    return `${getBaseUrl()}/audits/${id}/events`;
+  },
+
+  subscribeToAuditProgress(id, onSnapshot, onError) {
+    if (typeof EventSource === 'undefined') {
+      return () => {};
+    }
+    const source = new EventSource(this.getEventsUrl(id));
+    source.addEventListener('progress', (event) => {
+      try {
+        const snapshot = JSON.parse(event.data);
+        onSnapshot?.(snapshot);
+      } catch {
+        // ignore malformed frame
+      }
+    });
+    source.onerror = (err) => {
+      onError?.(err);
+    };
+    return () => {
+      source.close();
+    };
   },
 
   async createAudit(payload) {
@@ -29,17 +63,53 @@ export const auditsApi = {
   },
 
   async pollAuditUntilSettled(id, activeStates = ['capturing', 'analyzing'], onProgress) {
-    const maxPolls = 600; // up to ~10 minutes at 1s intervals
-    for (let i = 0; i < maxPolls; i += 1) {
-      await sleep(1000);
-      const res = await this.getAudit(id);
-      const audit = res?.audit || res;
-      if (onProgress) onProgress(audit);
-      if (!activeStates.includes(audit?.status)) {
-        return { audit };
-      }
+    let settled = false;
+    let latestSnapshot = null;
+    let unsubscribe = () => {};
+
+    if (typeof EventSource !== 'undefined') {
+      unsubscribe = this.subscribeToAuditProgress(
+        id,
+        (snapshot) => {
+          latestSnapshot = snapshot;
+          if (onProgress) onProgress({ id, progress: snapshot, sites: Object.values(snapshot.sites || {}) }, snapshot);
+          if (snapshot.outcome === 'completed' || snapshot.outcome === 'partially_completed' || snapshot.outcome === 'failed') {
+            settled = true;
+          }
+        },
+        () => {
+          // Allow polling loop below to recover seamlessly if SSE drops
+        }
+      );
     }
-    throw new Error('Audit timed out while waiting for completion.');
+
+    try {
+      const maxPolls = 450; // up to ~11 min fallback
+      for (let i = 0; i < maxPolls; i += 1) {
+        if (settled) {
+          const finalRes = await this.getAudit(id);
+          return { audit: finalRes?.audit || finalRes };
+        }
+
+        await sleep(latestSnapshot ? 1500 : 1000);
+
+        if (settled) {
+          const finalRes = await this.getAudit(id);
+          return { audit: finalRes?.audit || finalRes };
+        }
+
+        // Periodic authoritative DB check in case SSE wasn't connected or finished between frames
+        const res = await this.getAudit(id);
+        const audit = res?.audit || res;
+        if (onProgress) onProgress(audit, audit?.progress || latestSnapshot);
+        if (!activeStates.includes(audit?.status)) {
+          return { audit };
+        }
+      }
+      throw new Error('Audit timed out while waiting for completion.');
+    } finally {
+      unsubscribe();
+    }
   },
 
   async captureScreenshots(id, onProgress) {
@@ -61,8 +131,31 @@ export const auditsApi = {
     return data;
   },
 
+  async retryFailed(id, onProgress) {
+    const { data } = await apiClient.post(`/audits/${id}/retry-failed`);
+    if (data?.async || data?.audit?.status === 'analyzing') {
+      return this.pollAuditUntilSettled(id, ['analyzing'], onProgress);
+    }
+    return data;
+  },
+
   async getComparison(id) {
     const { data } = await apiClient.get(`/audits/${id}/compare`);
+    return data;
+  },
+
+  async runScreenshotComparison(id) {
+    const { data } = await apiClient.post(`/audits/${id}/screenshot-comparison`);
+    return data;
+  },
+
+  async generateRedesign(id, slot, payload) {
+    const { data } = await apiClient.post(`/audits/${id}/sites/${slot}/redesign`, payload);
+    return data;
+  },
+
+  async getLeaderboard() {
+    const { data } = await apiClient.get('/audits/leaderboard');
     return data;
   },
 
@@ -72,7 +165,6 @@ export const auditsApi = {
   },
 
   getPdfDownloadUrl(id) {
-    const base = import.meta.env.VITE_API_BASE_URL || '/api';
-    return `${base}/audits/${id}/report?format=pdf`;
+    return `${getBaseUrl()}/audits/${id}/report?format=pdf`;
   },
 };

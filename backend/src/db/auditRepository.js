@@ -71,6 +71,11 @@ function mapSupabaseAudit(row, sites = [], reportRow = null) {
           recommendations: reportRow.recommendations || [],
           winnerReasons: reportRow.ai_summary?.winnerReasons || [],
           finalRecommendation: reportRow.ai_summary?.finalRecommendation || '',
+          screenshotComparison: reportRow.ai_summary?.screenshotComparison || null,
+          uxJourneySummary: reportRow.ai_summary?.uxJourneySummary || [],
+          designDnaSummary: reportRow.ai_summary?.designDnaSummary || [],
+          bugCountsBySeverity: reportRow.ai_summary?.bugCountsBySeverity || null,
+          outcome: reportRow.ai_summary?.outcome || null,
           generatedAt: reportRow.generated_at,
         }
       : null,
@@ -134,6 +139,11 @@ export const auditRepository = {
   },
 
   async getAuditById(id) {
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if ((isSupabaseConfigured() || isPgConfigured()) && !uuidRe.test(String(id || ''))) {
+      return null;
+    }
+
     if (isSupabaseConfigured()) {
       const supabase = getSupabaseClient();
       const { data: audit, error } = await supabase.from('audits').select('*').eq('id', id).maybeSingle();
@@ -348,6 +358,11 @@ export const auditRepository = {
           ...report.aiSummary,
           winnerReasons: report.winnerReasons,
           finalRecommendation: report.finalRecommendation,
+          screenshotComparison: report.screenshotComparison || null,
+          uxJourneySummary: report.uxJourneySummary || [],
+          designDnaSummary: report.designDnaSummary || [],
+          bugCountsBySeverity: report.bugCountsBySeverity || null,
+          outcome: report.outcome || 'completed',
         },
         technical_issues: report.technicalIssues || [],
         recommendations: report.recommendations || [],
@@ -366,6 +381,11 @@ export const auditRepository = {
         ...report.aiSummary,
         winnerReasons: report.winnerReasons,
         finalRecommendation: report.finalRecommendation,
+        screenshotComparison: report.screenshotComparison || null,
+        uxJourneySummary: report.uxJourneySummary || [],
+        designDnaSummary: report.designDnaSummary || [],
+        bugCountsBySeverity: report.bugCountsBySeverity || null,
+        outcome: report.outcome || 'completed',
       };
       await pool.query(
         `insert into public.comparison_reports
@@ -597,7 +617,9 @@ export const auditRepository = {
           s.objectiveMetrics?.mobile?.lighthouse?.tested &&
           s.objectiveMetrics?.desktop?.axe?.tested &&
           s.objectiveMetrics?.mobile?.axe?.tested &&
-          s.aiEvaluation
+          s.objectiveMetrics?.designDna?.tested &&
+          s.objectiveMetrics?.uxJourneys?.desktop &&
+          s.aiEvaluation?.visualRegions
         );
       });
 

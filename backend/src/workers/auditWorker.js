@@ -19,7 +19,8 @@ try {
   } else if (mode === 'analyze') {
     const overrideConfig = rawConfig && rawConfig !== 'null' ? JSON.parse(rawConfig) : null;
     const forceRefresh = extraFlags.includes('--force-refresh');
-    await runAnalyzePipeline(auditId, overrideConfig, { forceRefresh });
+    const onlyIncomplete = extraFlags.includes('--only-incomplete');
+    await runAnalyzePipeline(auditId, overrideConfig, { forceRefresh, onlyIncomplete });
   } else {
     throw new Error(`Unknown worker mode: ${mode}`);
   }

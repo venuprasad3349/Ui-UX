@@ -35,8 +35,9 @@ export function streamAuditReportPdf(res, audit, report) {
     const s = row.scores || {};
     const d = s.desktop || {};
     const m = s.mobile || {};
+    const t = s.tablet || {};
     doc.text(
-      `#${row.rank}  ${row.developerLabel} (Website ${row.slot}) — Overall: ${row.overall ?? 'Not Tested'}/100 | Desktop: ${d.score ?? 'Not Tested'}/100 | Mobile: ${m.score ?? 'Not Tested'}/100`
+      `#${row.rank}  ${row.developerLabel} (Website ${row.slot}) — Overall: ${row.overall ?? 'Not Tested'}/100 | Desktop: ${d.score ?? 'Not Tested'}/100 | Tablet: ${t.score ?? 'Not Tested'}/100 | Mobile: ${m.score ?? 'Not Tested'}/100`
     );
     doc.fontSize(8.5).fillColor('#334155').text(
       `     Desktop (20/15/15/5/15/10/15/5): Visual ${d.visualDesign ?? '—'}, UX ${d.ux ?? '—'}, Layout ${d.layout ?? '—'}, Resp ${d.responsiveness ?? '—'}, Func ${d.functionality ?? '—'}, A11y ${d.accessibility ?? '—'}, Perf ${d.performance ?? '—'}, Stab ${d.stability ?? '—'}`

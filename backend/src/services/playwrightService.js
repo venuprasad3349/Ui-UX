@@ -4,6 +4,11 @@ import { auditRepository } from '../db/auditRepository.js';
 import { launchChromiumBrowser } from './browserLauncher.js';
 import { installVitalsObserver, collectVitalsFromPage } from './lighthouseService.js';
 import { analyzeAxeOnPage } from './axeService.js';
+import { extractDesignDna } from './designDnaService.js';
+import { runUxJourneyTests } from './uxJourneyService.js';
+import { runKeyboardAndSemanticAudit } from './keyboardA11yService.js';
+import { buildStructuredBugs } from './bugHunterService.js';
+import { emitProgress } from './progressService.js';
 
 export const VIEWPORTS = {
   desktop: { width: 1440, height: 900 },
@@ -120,9 +125,14 @@ async function sampleBrokenLinks(page, linkCache = new Map()) {
     return [...new Set(anchors.map((a) => a.href).filter((h) => /^https?:\/\//i.test(h)))].slice(0, 6);
   });
 
+  const brokenUrls = [];
   const checks = await Promise.all(
     hrefs.map(async (href) => {
-      if (linkCache.has(href)) return linkCache.get(href);
+      if (linkCache.has(href)) {
+        const val = linkCache.get(href);
+        if (val > 0) brokenUrls.push(href);
+        return val;
+      }
       let failed = 0;
       try {
         await assertSafePublicUrl(href);
@@ -135,10 +145,150 @@ async function sampleBrokenLinks(page, linkCache = new Map()) {
         failed = 1;
       }
       linkCache.set(href, failed);
+      if (failed > 0) brokenUrls.push(href);
       return failed;
     })
   );
-  return checks.reduce((sum, n) => sum + n, 0);
+  return { count: checks.reduce((sum, n) => sum + n, 0), urls: brokenUrls };
+}
+
+async function inspectViewportGeometry(page, viewportKey, label) {
+  try {
+    const raw = await page.evaluate(() => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const docEl = document.documentElement;
+      const overflowPx = Math.max(0, (docEl?.scrollWidth || 0) - (docEl?.clientWidth || vw));
+
+      const hotspots = [];
+      const addSpot = (el, labelText, category, severity) => {
+        if (!el || hotspots.length >= 6) return;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0 || r.top > vh) return;
+        hotspots.push({
+          label: labelText,
+          category,
+          severity,
+          xPct: Math.max(0, Math.min(95, Math.round((r.left / vw) * 100))),
+          yPct: Math.max(0, Math.min(95, Math.round((r.top / vh) * 100))),
+          widthPct: Math.max(4, Math.min(100, Math.round((r.width / vw) * 100))),
+          heightPct: Math.max(3, Math.min(100, Math.round((r.height / vh) * 100))),
+        });
+      };
+
+      const controls = Array.from(document.querySelectorAll('a[href], button, input, select, textarea')).slice(0, 70);
+      let smallTouchTargets = 0;
+      let offscreenControls = 0;
+      const boxes = [];
+      for (const el of controls) {
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        boxes.push({ r, el });
+        if (r.right > vw + 2 || r.left < -2) {
+          offscreenControls += 1;
+          addSpot(el, 'Control clips outside viewport', 'Overflow', 'High');
+        }
+        if (el.tagName === 'BUTTON' || el.tagName === 'INPUT') {
+          if (r.height < 40 || r.width < 40) {
+            smallTouchTargets += 1;
+            addSpot(el, `Small target (${Math.round(r.width)}x${Math.round(r.height)}px)`, 'Spacing', 'Medium');
+          }
+        }
+      }
+
+      let overlappingComponents = 0;
+      for (let i = 0; i < Math.min(boxes.length, 35); i += 1) {
+        for (let j = i + 1; j < Math.min(boxes.length, 35); j += 1) {
+          const a = boxes[i].r;
+          const b = boxes[j].r;
+          const ox = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+          const oy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+          if (ox > 6 && oy > 6) {
+            overlappingComponents += 1;
+            addSpot(boxes[i].el, 'Overlapping interactive element', 'Layout', 'High');
+          }
+        }
+      }
+
+      let smallFontCount = 0;
+      for (const el of Array.from(document.querySelectorAll('p, span, a, li, label')).slice(0, 80)) {
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden') continue;
+        if (!(el.innerText || '').trim()) continue;
+        if ((parseFloat(st.fontSize) || 14) < 12) {
+          smallFontCount += 1;
+          addSpot(el, 'Unreadable small text (<12px)', 'Typography', 'Medium');
+        }
+      }
+
+      const navEl = document.querySelector('header, nav');
+      let brokenNav = false;
+      if (navEl) {
+        const nr = navEl.getBoundingClientRect();
+        const links = Array.from(navEl.querySelectorAll('a')).filter((a) => {
+          const r = a.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        const wrapped = links.filter((a) => a.getBoundingClientRect().height > 54).length;
+        const hasToggle = Boolean(navEl.querySelector('button, [aria-expanded], [aria-label*="menu" i]'));
+        if (nr.height > 155 || wrapped > 1 || (vw <= 768 && links.length > 6 && !hasToggle)) {
+          brokenNav = true;
+          addSpot(navEl, 'Navigation wrapping or missing responsive toggle', 'Alignment', 'High');
+        }
+      }
+
+      let layoutBreaks = 0;
+      for (const el of Array.from(document.querySelectorAll('section, article, div, img')).slice(0, 80)) {
+        const st = getComputedStyle(el);
+        if (st.display === 'none') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.right > vw + 6) {
+          layoutBreaks += 1;
+          addSpot(el, 'Container overflows viewport width', 'Layout', 'High');
+        }
+      }
+
+      return {
+        width: vw,
+        height: vh,
+        overflowPx,
+        smallTouchTargets,
+        offscreenControls,
+        overlappingComponents,
+        smallFontCount,
+        brokenNav,
+        layoutBreaks,
+        hotspots,
+      };
+    });
+
+    const penalty =
+      Math.min(40, raw.overflowPx * 0.6) +
+      Math.min(20, raw.overlappingComponents * 5) +
+      (raw.brokenNav ? 15 : 0) +
+      Math.min(15, raw.smallTouchTargets * 2) +
+      Math.min(10, raw.smallFontCount * 2) +
+      Math.min(15, raw.layoutBreaks * 3);
+
+    return {
+      tested: true,
+      key: viewportKey,
+      label,
+      dimensions: `${raw.width}x${raw.height}`,
+      ...raw,
+      score: Math.round(Math.max(15, Math.min(100, 100 - penalty))),
+    };
+  } catch (err) {
+    return {
+      tested: false,
+      key: viewportKey,
+      label,
+      error: err.message,
+      score: null,
+    };
+  }
 }
 
 async function inspectDesktopDom(page) {
@@ -428,6 +578,16 @@ export async function captureAndInspectSite(auditId, site) {
   const minimalScreenshots = process.env.RENDER === 'true';
 
   let desktopResult;
+  let tabletResult = { tested: false, viewport: '768x1024', issues: ['Tablet audit did not run'] };
+  let designDna = { tested: false };
+  let desktopJourney = { tested: false, device: 'desktop', steps: [], taskCompletionRate: null };
+  let mobileJourney = { tested: false, device: 'mobile', steps: [], taskCompletionRate: null };
+  let desktopViewportMetrics = { tested: false, key: 'desktop', label: 'Desktop (1440×900)' };
+  let laptopViewportMetrics = { tested: false, key: 'laptop', label: 'Laptop (1024×768)' };
+  let tabletViewportMetrics = { tested: false, key: 'tablet', label: 'Tablet (768×1024)' };
+  let mobileViewportMetrics = { tested: false, key: 'mobile', label: 'Mobile (390×844)' };
+  let smallMobileViewportMetrics = { tested: false, key: 'smallMobile', label: 'Small Mobile (360×800)' };
+
   let desktopBuffer = null;
   let fullPageBuffer = null;
   let tabletBuffer = null;
@@ -442,8 +602,21 @@ export async function captureAndInspectSite(auditId, site) {
   // =========================================================================
   let desktopJsErrors = 0;
   let desktopFailedRequests = 0;
+  const desktopConsoleErrors = [];
+  const desktopFailedUrls = [];
 
   console.log(`[Playwright] Desktop capture start: ${safeUrl}`);
+  emitProgress({
+    auditId,
+    slot: site.slot,
+    url: site.url,
+    developerLabel: site.developerLabel,
+    status: 'running',
+    siteStatus: 'analyzing',
+    stage: 'initializing_browser',
+    message: `Initializing Chromium browser for ${site.developerLabel} (Desktop 1440×900)...`,
+    viewports: { desktop: 'running' },
+  });
   const desktopBrowser = await launchChromiumBrowser();
   try {
     const desktopCtx = await createSafeContext(desktopBrowser, VIEWPORTS.desktop, false, hostCache);
@@ -452,21 +625,41 @@ export async function captureAndInspectSite(auditId, site) {
         desktopPage.setDefaultTimeout(env.browserTimeoutMs);
         await installVitalsObserver(desktopPage);
 
-        desktopPage.on('pageerror', () => {
+        desktopPage.on('pageerror', (err) => {
           desktopJsErrors += 1;
+          if (desktopConsoleErrors.length < 5) desktopConsoleErrors.push(err?.message || 'Page error');
         });
         desktopPage.on('console', (msg) => {
-          if (msg.type() === 'error') desktopJsErrors += 1;
+          if (msg.type() === 'error') {
+            desktopJsErrors += 1;
+            if (desktopConsoleErrors.length < 5) desktopConsoleErrors.push(msg.text().slice(0, 120));
+          }
         });
-        desktopPage.on('requestfailed', () => {
+        desktopPage.on('requestfailed', (req) => {
           desktopFailedRequests += 1;
+          if (desktopFailedUrls.length < 5) {
+            desktopFailedUrls.push(`${req.url().slice(0, 80)} (${req.failure()?.errorText || 'failed'})`);
+          }
         });
 
         const desktopStepStart = Date.now();
+        emitProgress({
+          auditId,
+          slot: site.slot,
+          stage: 'loading_website',
+          message: `Loading ${site.url} on Desktop (1440×900)...`,
+        });
         const { response, loadingTimeMs } = await navigateAndSettle(desktopPage, safeUrl);
         console.log(`[Playwright] Desktop nav done (${Date.now() - desktopStepStart}ms): ${safeUrl}`);
         const pageLoadFailed = !response || response.status() >= 400;
 
+        emitProgress({
+          auditId,
+          slot: site.slot,
+          stage: 'capturing_screenshots',
+          message: `Capturing Desktop screenshot & Design DNA for ${site.developerLabel}...`,
+          checks: { screenshots: 'running' },
+        });
         desktopBuffer = await desktopPage
           .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 6000 })
           .catch(() => null);
@@ -482,35 +675,183 @@ export async function captureAndInspectSite(auditId, site) {
         }
 
         const dom = await inspectDesktopDom(desktopPage);
+        desktopViewportMetrics = await inspectViewportGeometry(desktopPage, 'desktop', 'Desktop (1440×900)');
+        const desktopBrokenImgUrls = await desktopPage.evaluate(() =>
+          Array.from(document.querySelectorAll('img'))
+            .filter((img) => !img.complete || img.naturalWidth === 0)
+            .slice(0, 5)
+            .map((img) => img.currentSrc || img.getAttribute('src') || '(no src)')
+        );
         const desktopVitals = await collectVitalsFromPage(desktopPage, 'desktop', loadingTimeMs);
+        designDna = await extractDesignDna(desktopPage);
+        const desktopKeyboard = await runKeyboardAndSemanticAudit(desktopPage, 'desktop');
 
         // Laptop viewport check (1024x768)
         await desktopPage.setViewportSize(VIEWPORTS.laptop);
         await desktopPage.waitForTimeout(60);
-        const laptopOverflowPx = await measureViewportOverflow(desktopPage);
-        if (!minimalScreenshots) {
-          laptopBuffer = await desktopPage
-            .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 6000 })
-            .catch(() => null);
-        }
+        laptopViewportMetrics = await inspectViewportGeometry(desktopPage, 'laptop', 'Laptop (1024×768)');
+        const laptopOverflowPx = laptopViewportMetrics.overflowPx ?? (await measureViewportOverflow(desktopPage));
+        laptopBuffer = await desktopPage
+          .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 4500 })
+          .catch(() => null);
 
-        // Tablet viewport check (768x1024)
+        // Tablet independent viewport check (768x1024)
         await desktopPage.setViewportSize(VIEWPORTS.tablet);
-        await desktopPage.waitForTimeout(60);
-        const tabletOverflowPx = await measureViewportOverflow(desktopPage);
-        if (!minimalScreenshots) {
-          tabletBuffer = await desktopPage
-            .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 6000 })
-            .catch(() => null);
+        await desktopPage.waitForTimeout(80);
+        tabletViewportMetrics = await inspectViewportGeometry(desktopPage, 'tablet', 'Tablet (768×1024)');
+        const tabletOverflowPx = tabletViewportMetrics.overflowPx ?? (await measureViewportOverflow(desktopPage));
+        const tabletAxe = await analyzeAxeOnPage(desktopPage, 'tablet', minimalScreenshots ? 6000 : 8000);
+        const tabletVitals = await collectVitalsFromPage(desktopPage, 'tablet', loadingTimeMs);
+        tabletBuffer = await desktopPage
+          .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 4500 })
+          .catch(() => null);
+
+        const tabletIssues = [];
+        if (tabletOverflowPx > 0) tabletIssues.push(`Tablet horizontal overflow (${tabletOverflowPx}px @768px)`);
+        if (tabletViewportMetrics.brokenNav) tabletIssues.push('Tablet navigation layout wrapping or missing menu toggle');
+        if ((tabletViewportMetrics.overlappingComponents ?? 0) > 0) {
+          tabletIssues.push(`Overlapping interactive components on Tablet (${tabletViewportMetrics.overlappingComponents})`);
+        }
+        if ((tabletViewportMetrics.smallTouchTargets ?? 0) > 0) {
+          tabletIssues.push(`Small touch targets on Tablet (${tabletViewportMetrics.smallTouchTargets})`);
+        }
+        if ((tabletViewportMetrics.smallFontCount ?? 0) > 0) {
+          tabletIssues.push(`Small text (<12px) on Tablet (${tabletViewportMetrics.smallFontCount})`);
         }
 
-        // Restore desktop viewport for accurate axe evaluation after geometry checks
+        const tabletRespPenalty =
+          (dom.metaViewportPresent ? 0 : 20) +
+          Math.min(40, tabletOverflowPx * 0.6) +
+          Math.min(20, (tabletViewportMetrics.layoutBreaks ?? 0) * 4) +
+          Math.min(15, (tabletViewportMetrics.offscreenControls ?? 0) * 5);
+        const tabletResponsiveScore = Math.round(Math.max(0, Math.min(100, 100 - tabletRespPenalty)));
+        const tabletLayoutScore = Math.round(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              (dom.hasNavLandmark ? 20 : 8) +
+                (dom.hasMainLandmark ? 20 : 8) +
+                (dom.hasFooterLandmark ? 15 : 6) +
+                (tabletOverflowPx === 0 ? 25 : 5) +
+                ((tabletViewportMetrics.layoutBreaks ?? 0) === 0 ? 10 : 0) +
+                ((tabletViewportMetrics.overlappingComponents ?? 0) === 0 ? 10 : 0) -
+                Math.min(20, (tabletViewportMetrics.overlappingComponents ?? 0) * 5)
+            )
+          )
+        );
+        const tabletNavScore = Math.round(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              (dom.hasNavLandmark ? 35 : 10) +
+                (dom.navLinksCount >= 1 ? 30 : 0) +
+                (dom.interactiveControlsCount >= 3 ? 35 : 15) -
+                (tabletViewportMetrics.brokenNav ? 25 : 0) -
+                Math.min(20, (tabletViewportMetrics.smallTouchTargets ?? 0) * 2)
+            )
+          )
+        );
+
+        tabletResult = {
+          tested: true,
+          viewport: '768x1024',
+          loadingTimeMs,
+          issues: tabletIssues,
+          responsiveness: {
+            tabletOverflowPx,
+            laptopOverflowPx,
+            offscreenControls: tabletViewportMetrics.offscreenControls ?? 0,
+            layoutBreaks: tabletViewportMetrics.layoutBreaks ?? 0,
+            metaViewportPresent: dom.metaViewportPresent,
+            responsiveScore: tabletResponsiveScore,
+          },
+          navigation: {
+            navLinksCount: dom.navLinksCount,
+            interactiveControlsCount: dom.interactiveControlsCount,
+            hasNavLandmark: dom.hasNavLandmark,
+            brokenResponsiveNav: Boolean(tabletViewportMetrics.brokenNav),
+            smallTouchTargets: tabletViewportMetrics.smallTouchTargets ?? 0,
+            navigationScore: tabletNavScore,
+          },
+          layout: {
+            hasNavLandmark: dom.hasNavLandmark,
+            hasMainLandmark: dom.hasMainLandmark,
+            hasFooterLandmark: dom.hasFooterLandmark,
+            overlappingComponents: tabletViewportMetrics.overlappingComponents ?? 0,
+            smallFontCount: tabletViewportMetrics.smallFontCount ?? 0,
+            layoutConsistencyScore: tabletLayoutScore,
+          },
+          stability: {
+            jsErrors: desktopJsErrors,
+            brokenImages: dom.brokenImages,
+            failedRequests: desktopFailedRequests,
+            pageLoadFailed,
+            stabilityScore: Math.round(
+              Math.max(
+                0,
+                Math.min(
+                  100,
+                  100 -
+                    (pageLoadFailed ? 45 : 0) -
+                    Math.min(30, desktopJsErrors * 6) -
+                    Math.min(30, dom.brokenImages * 10) -
+                    Math.min(20, desktopFailedRequests * 4)
+                )
+              )
+            ),
+          },
+          lighthouse: tabletVitals,
+          axe: tabletAxe,
+        };
+
+        // Restore desktop viewport for accurate axe + journey evaluation
         await desktopPage.setViewportSize(VIEWPORTS.desktop);
-        const [brokenLinks, desktopAxe] = await Promise.all([
+        emitProgress({
+          auditId,
+          slot: site.slot,
+          stage: 'accessibility_testing',
+          message: `Running Desktop axe-core accessibility & keyboard audit on ${site.developerLabel}...`,
+          viewports: {
+            desktop: 'passed',
+            laptop: laptopViewportMetrics.tested ? 'passed' : 'failed',
+            tablet: tabletViewportMetrics.tested ? 'passed' : 'failed',
+          },
+          checks: { accessibility: 'running', performance: 'passed' },
+        });
+        const [brokenLinkRes, desktopAxe] = await Promise.all([
           sampleBrokenLinks(desktopPage, linkCache),
           analyzeAxeOnPage(desktopPage, 'desktop', minimalScreenshots ? 10000 : 12000),
         ]);
-        console.log(`[Playwright] Desktop dom/axe done (${Date.now() - desktopStepStart}ms): ${safeUrl}`);
+        const brokenLinks = brokenLinkRes.count;
+
+        emitProgress({
+          auditId,
+          slot: site.slot,
+          stage: 'ux_journey_testing',
+          message: `Simulating Desktop UX journeys (navigation, CTAs, search, forms) on ${site.developerLabel}...`,
+          checks: { uxJourneys: 'running' },
+        });
+        desktopJourney = await runUxJourneyTests(desktopPage, safeUrl, {
+          auditId,
+          slot: site.slot,
+          device: 'desktop',
+          uploadScreenshotFn: auditRepository.uploadScreenshot.bind(auditRepository),
+          captureScreenshots: !minimalScreenshots,
+        });
+        emitProgress({
+          auditId,
+          slot: site.slot,
+          stage: 'responsive_analysis',
+          message: `Desktop checks done; preparing Mobile (390×844) & Small Mobile (360×800) browser...`,
+          uxStats: {
+            passed: desktopJourney.passedCount || 0,
+            failed: desktopJourney.failedCount || 0,
+            pending: 2,
+          },
+        });
+        console.log(`[Playwright] Desktop dom/axe/journey done (${Date.now() - desktopStepStart}ms): ${safeUrl}`);
 
         const desktopIssues = [];
         if (dom.horizontalOverflowPx > 0) desktopIssues.push(`Horizontal overflow (${dom.horizontalOverflowPx}px)`);
@@ -623,8 +964,13 @@ export async function captureAndInspectSite(auditId, site) {
             failedRequests: desktopFailedRequests,
             brokenLinks,
             pageLoadFailed,
+            consoleErrorSamples: desktopConsoleErrors,
+            failedRequestUrls: desktopFailedUrls,
+            brokenImageUrls: desktopBrokenImgUrls,
+            brokenLinkUrls: brokenLinkRes.urls,
             stabilityScore,
           },
+          keyboard: desktopKeyboard,
           lighthouse: desktopVitals,
           axe: desktopAxe,
         };
@@ -670,6 +1016,8 @@ export async function captureAndInspectSite(auditId, site) {
   // =========================================================================
   let mobileJsErrors = 0;
   let mobileFailedRequests = 0;
+  const mobileConsoleErrors = [];
+  const mobileFailedUrls = [];
 
   console.log(`[Playwright] Mobile capture start: ${safeUrl}`);
   const mobileBrowser = await launchChromiumBrowser();
@@ -680,14 +1028,21 @@ export async function captureAndInspectSite(auditId, site) {
         mobilePage.setDefaultTimeout(env.browserTimeoutMs);
         await installVitalsObserver(mobilePage);
 
-        mobilePage.on('pageerror', () => {
+        mobilePage.on('pageerror', (err) => {
           mobileJsErrors += 1;
+          if (mobileConsoleErrors.length < 5) mobileConsoleErrors.push(err?.message || 'Page error');
         });
         mobilePage.on('console', (msg) => {
-          if (msg.type() === 'error') mobileJsErrors += 1;
+          if (msg.type() === 'error') {
+            mobileJsErrors += 1;
+            if (mobileConsoleErrors.length < 5) mobileConsoleErrors.push(msg.text().slice(0, 120));
+          }
         });
-        mobilePage.on('requestfailed', () => {
+        mobilePage.on('requestfailed', (req) => {
           mobileFailedRequests += 1;
+          if (mobileFailedUrls.length < 5) {
+            mobileFailedUrls.push(`${req.url().slice(0, 80)} (${req.failure()?.errorText || 'failed'})`);
+          }
         });
 
         const mobileStepStart = Date.now();
@@ -699,25 +1054,71 @@ export async function captureAndInspectSite(auditId, site) {
           .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 6000 })
           .catch(() => null);
         const dom = await inspectMobileDom(mobilePage);
+        mobileViewportMetrics = await inspectViewportGeometry(mobilePage, 'mobile', 'Mobile (390×844)');
+        const mobileBrokenImgUrls = await mobilePage.evaluate(() =>
+          Array.from(document.querySelectorAll('img'))
+            .filter((img) => !img.complete || img.naturalWidth === 0)
+            .slice(0, 5)
+            .map((img) => img.currentSrc || img.getAttribute('src') || '(no src)')
+        );
         const mobileVitals = await collectVitalsFromPage(mobilePage, 'mobile', loadingTimeMs);
+        const mobileKeyboard = await runKeyboardAndSemanticAudit(mobilePage, 'mobile');
         const touchCheck = await testMobileTouchInteraction(mobilePage);
 
         // Small mobile viewport check (360x800)
         await mobilePage.setViewportSize(VIEWPORTS.smallMobile);
         await mobilePage.waitForTimeout(60);
-        const smallMobileOverflowPx = await measureViewportOverflow(mobilePage);
-        if (!minimalScreenshots) {
-          smallMobileBuffer = await mobilePage
-            .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 6000 })
-            .catch(() => null);
-        }
+        smallMobileViewportMetrics = await inspectViewportGeometry(mobilePage, 'smallMobile', 'Small Mobile (360×800)');
+        const smallMobileOverflowPx =
+          smallMobileViewportMetrics.overflowPx ?? (await measureViewportOverflow(mobilePage));
+        smallMobileBuffer = await mobilePage
+          .screenshot({ type: 'png', fullPage: false, animations: 'disabled', timeout: 4500 })
+          .catch(() => null);
 
         await mobilePage.setViewportSize(VIEWPORTS.mobile);
-        const [brokenLinks, mobileAxe] = await Promise.all([
+        emitProgress({
+          auditId,
+          slot: site.slot,
+          stage: 'responsive_analysis',
+          message: `Testing Mobile (390×844) & Small Mobile (360×800) responsive geometry & accessibility...`,
+          viewports: {
+            mobile: 'running',
+            smallMobile: smallMobileViewportMetrics.tested ? 'passed' : 'failed',
+          },
+        });
+        const [brokenLinkRes, mobileAxe] = await Promise.all([
           sampleBrokenLinks(mobilePage, linkCache),
           analyzeAxeOnPage(mobilePage, 'mobile', minimalScreenshots ? 10000 : 12000),
         ]);
-        console.log(`[Playwright] Mobile dom/axe done (${Date.now() - mobileStepStart}ms): ${safeUrl}`);
+        const brokenLinks = brokenLinkRes.count;
+
+        emitProgress({
+          auditId,
+          slot: site.slot,
+          stage: 'ux_journey_testing',
+          message: `Simulating Mobile touch & form journeys on ${site.developerLabel}...`,
+        });
+        mobileJourney = await runUxJourneyTests(mobilePage, safeUrl, {
+          auditId,
+          slot: site.slot,
+          device: 'mobile',
+          uploadScreenshotFn: auditRepository.uploadScreenshot.bind(auditRepository),
+          captureScreenshots: !minimalScreenshots,
+        });
+        emitProgress({
+          auditId,
+          slot: site.slot,
+          stage: 'performance_testing',
+          message: `Mobile browser checks finished for ${site.developerLabel}. Compiling metrics...`,
+          viewports: { mobile: 'passed' },
+          checks: { screenshots: 'passed', uxJourneys: 'passed', accessibility: 'passed' },
+          uxStats: {
+            passed: (desktopJourney.passedCount || 0) + (mobileJourney.passedCount || 0),
+            failed: (desktopJourney.failedCount || 0) + (mobileJourney.failedCount || 0),
+            pending: 0,
+          },
+        });
+        console.log(`[Playwright] Mobile dom/axe/journey done (${Date.now() - mobileStepStart}ms): ${safeUrl}`);
 
         const mobileIssues = [];
         if (dom.horizontalOverflowPx > 0 || smallMobileOverflowPx > 0) {
@@ -836,8 +1237,13 @@ export async function captureAndInspectSite(auditId, site) {
             failedRequests: mobileFailedRequests,
             brokenLinks,
             pageLoadFailed,
+            consoleErrorSamples: mobileConsoleErrors,
+            failedRequestUrls: mobileFailedUrls,
+            brokenImageUrls: mobileBrokenImgUrls,
+            brokenLinkUrls: brokenLinkRes.urls,
             stabilityScore,
           },
+          keyboard: mobileKeyboard,
           lighthouse: mobileVitals,
           axe: mobileAxe,
         };
@@ -867,35 +1273,75 @@ export async function captureAndInspectSite(auditId, site) {
   const smallMobileUrl = uploadedSmallMobileUrl || mobileUrl;
   smallMobileBuffer = null;
 
-        return {
-          screenshots: {
-            desktopUrl,
-            mobileUrl,
-            fullPageUrl,
-            tabletUrl,
-            laptopUrl,
-            smallMobileUrl,
-            viewport: {
-              desktop: '1440x900',
-              laptop: '1024x768',
-              tablet: '768x1024',
-              mobile: '390x844',
-              smallMobile: '360x800',
-            },
-      capturedAt: new Date().toISOString(),
-      },
-      buffers: {
-        desktopBuffer,
-        mobileBuffer,
-      },
-      desktop: desktopResult,
-      mobile: mobileResult,
-      tablet: {
-        viewport: '768x1024',
-        overflowPx: desktopResult?.responsiveness?.tabletOverflowPx ?? null,
-        laptopOverflowPx: desktopResult?.responsiveness?.laptopOverflowPx ?? null,
-        screenshotUrl: tabletUrl,
-        laptopScreenshotUrl: laptopUrl,
-      },
-    };
-  }
+  const screenshots = {
+    desktopUrl,
+    mobileUrl,
+    fullPageUrl,
+    tabletUrl,
+    laptopUrl,
+    smallMobileUrl,
+    viewport: {
+      desktop: '1440x900',
+      laptop: '1024x768',
+      tablet: '768x1024',
+      mobile: '390x844',
+      smallMobile: '360x800',
+    },
+    capturedAt: new Date().toISOString(),
+  };
+
+  const viewports = {
+    desktop: { ...desktopViewportMetrics, screenshotUrl: desktopUrl },
+    laptop: { ...laptopViewportMetrics, screenshotUrl: laptopUrl },
+    tablet: { ...tabletViewportMetrics, screenshotUrl: tabletUrl },
+    mobile: { ...mobileViewportMetrics, screenshotUrl: mobileUrl },
+    smallMobile: { ...smallMobileViewportMetrics, screenshotUrl: smallMobileUrl },
+  };
+
+  const uxJourneys = {
+    desktop: desktopJourney,
+    mobile: mobileJourney,
+    overallCompletionRate: (() => {
+      const rates = [desktopJourney?.taskCompletionRate, mobileJourney?.taskCompletionRate].filter(
+        (r) => typeof r === 'number'
+      );
+      return rates.length > 0 ? Math.round(rates.reduce((a, b) => a + b, 0) / rates.length) : null;
+    })(),
+  };
+
+  const bugReport = buildStructuredBugs({
+    site,
+    desktop: desktopResult,
+    mobile: mobileResult,
+    tablet: tabletResult,
+    viewports,
+    uxJourneys,
+    screenshots,
+  });
+
+  return {
+    screenshots,
+    buffers: {
+      desktopBuffer,
+      mobileBuffer,
+    },
+    desktop: desktopResult,
+    mobile: mobileResult,
+    tablet: {
+      ...tabletResult,
+      overflowPx: tabletResult?.responsiveness?.tabletOverflowPx ?? desktopResult?.responsiveness?.tabletOverflowPx ?? null,
+      laptopOverflowPx: desktopResult?.responsiveness?.laptopOverflowPx ?? null,
+      screenshotUrl: tabletUrl,
+      laptopScreenshotUrl: laptopUrl,
+    },
+    viewports,
+    designDna,
+    uxJourneys,
+    bugReport,
+    visualHotspots: {
+      desktop: desktopViewportMetrics?.hotspots || [],
+      mobile: mobileViewportMetrics?.hotspots || [],
+      tablet: tabletViewportMetrics?.hotspots || [],
+    },
+  };
+}

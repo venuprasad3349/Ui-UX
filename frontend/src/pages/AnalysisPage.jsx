@@ -4,14 +4,24 @@ import { Cpu, Activity, Sparkles, AlertTriangle, CheckCircle2, Monitor, Smartpho
 import { useAuditDetail } from '../hooks/useAuditDetail';
 import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyAuditState } from '../components/common/EmptyAuditState';
-import { LoadingBanner, LoadingView } from '../components/common/LoadingView';
+import { LoadingView } from '../components/common/LoadingView';
+import { AuditProgressPanel } from '../components/common/AuditProgressPanel';
 import { ProgressBar } from '../components/common/ProgressBar';
 import { ScoreBadge } from '../components/common/ScoreBadge';
 import { resolveSiteWeightList } from '../utils/scoring';
 
 export function AnalysisPage() {
   const { id } = useParams();
-  const { audit, loading, actionLoading, error, triggerAnalysis } = useAuditDetail(id);
+  const {
+    audit,
+    progress,
+    sseConnected,
+    loading,
+    actionLoading,
+    error,
+    triggerAnalysis,
+    triggerRetryFailed,
+  } = useAuditDetail(id);
   const [selectedSlot, setSelectedSlot] = useState('A');
   const [deviceTab, setDeviceTab] = useState('desktop');
 
@@ -126,12 +136,18 @@ export function AnalysisPage() {
         </div>
       </div>
 
-      {actionLoading && (
-        <LoadingBanner
-          title="Running Independent Desktop & Mobile Analysis..."
-          subtitle="Executing separate Playwright DOM checks, Lighthouse CWV, axe-core WCAG, and Vision AI evaluations."
-        />
-      )}
+      {(actionLoading ||
+        audit?.status === 'analyzing' ||
+        audit?.status === 'capturing' ||
+        progress?.outcome === 'partially_completed') &&
+        progress && (
+          <AuditProgressPanel
+            progress={progress}
+            sseConnected={sseConnected}
+            onRetryFailed={triggerRetryFailed}
+            retrying={actionLoading}
+          />
+        )}
 
       {loading ? (
         <LoadingView

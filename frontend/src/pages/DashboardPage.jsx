@@ -20,7 +20,7 @@ import {
 import { useAudits } from '../hooks/useAudits';
 import { auditsApi } from '../api/auditsApi';
 import { PageHeader } from '../components/layout/PageHeader';
-import { LoadingBanner } from '../components/common/LoadingView';
+import { LoadingBanner, LoadingView } from '../components/common/LoadingView';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { ScoreBadge } from '../components/common/ScoreBadge';
@@ -354,11 +354,40 @@ export function DashboardPage() {
         </div>
       )}
 
-      {loading && (
+      {loading && audits.length === 0 ? (
+        <div className="mb-6">
+          <LoadingView
+            variant="table"
+            title="Syncing Audits from Database..."
+            subtitle="Fetching comparison history, scores, and reports."
+          />
+        </div>
+      ) : loading ? (
         <LoadingBanner
-          title="Syncing Audits from Supabase..."
-          subtitle="Fetching comparison history, scores, and reports."
+          title="Refreshing Audit History..."
+          subtitle="Syncing latest scores and active audit statuses."
         />
+      ) : null}
+
+      {audits.filter((a) => a.status === 'capturing' || a.status === 'analyzing').length > 0 && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#0071e3]/30 bg-[#0071e3]/5 px-5 py-3.5 text-xs dark:border-[#2997ff]/30 dark:bg-[#2997ff]/10">
+          <div className="flex items-center gap-2.5">
+            <Loader2 className="h-4 w-4 animate-spin text-[#0071e3] dark:text-[#2997ff]" />
+            <span>
+              <strong>Active Background Audit Running:</strong>{' '}
+              {audits
+                .filter((a) => a.status === 'capturing' || a.status === 'analyzing')
+                .map((a) => `${a.title} (${a.progress?.progressPercent ?? 10}%)`)
+                .join(' • ')}
+            </span>
+          </div>
+          <Link
+            to={`/audits/${audits.find((a) => a.status === 'capturing' || a.status === 'analyzing').id}/compare`}
+            className="rounded-full bg-[#0071e3] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0077ed]"
+          >
+            View Live Progress →
+          </Link>
+        </div>
       )}
 
       {/* Recent Comparison History */}
@@ -440,7 +469,10 @@ export function DashboardPage() {
                         {(audit.sites || []).map((s) => s.slot).join(', ')} ({(audit.sites || []).length} site{(audit.sites || []).length === 1 ? '' : 's'})
                       </td>
                       <td className="px-4 py-3.5">
-                        <StatusBadge status={audit.status} />
+                        <StatusBadge
+                          status={audit.status}
+                          outcome={audit.progress?.outcome || audit.report?.outcome}
+                        />
                       </td>
                       <td className="px-4 py-3.5 text-xs font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">
                         {audit.status === 'completed' && winner ? winner.developerLabel : '—'}

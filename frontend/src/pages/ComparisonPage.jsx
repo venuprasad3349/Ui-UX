@@ -21,9 +21,12 @@ import {
   Legend,
 } from 'recharts';
 import { useAuditDetail } from '../hooks/useAuditDetail';
+import { auditsApi } from '../api/auditsApi';
 import { PageHeader } from '../components/layout/PageHeader';
+import { SiteSelectorBar } from '../components/common/SiteSelectorBar';
 import { EmptyAuditState } from '../components/common/EmptyAuditState';
-import { LoadingBanner, LoadingView } from '../components/common/LoadingView';
+import { LoadingView } from '../components/common/LoadingView';
+import { AuditProgressPanel } from '../components/common/AuditProgressPanel';
 import { SiteComparisonCard } from '../components/comparison/SiteComparisonCard';
 import { CategoryBarChart } from '../components/charts/CategoryBarChart';
 import { DimensionRadarChart } from '../components/charts/DimensionRadarChart';
@@ -43,10 +46,23 @@ const TABS = [
 export function ComparisonPage() {
   const { id } = useParams();
   const { settings } = useEvaluationSettings();
-  const { audit, loading, actionLoading, error, triggerCapture, triggerAnalysis } = useAuditDetail(id);
+  const {
+    audit,
+    progress,
+    sseConnected,
+    loading,
+    actionLoading,
+    error,
+    triggerCapture,
+    triggerAnalysis,
+    triggerRetryFailed,
+    reload,
+  } = useAuditDetail(id);
   const [activeTab, setActiveTab] = useState('overall');
   const [viewportMode, setViewportMode] = useState('overall');
   const [desktopWeightPct, setDesktopWeightPct] = useState(settings.desktopWeightPct ?? 40);
+  const [comparingShots, setComparingShots] = useState(false);
+  const [shotComparison, setShotComparison] = useState(null);
 
   useEffect(() => {
     const savedDesktopWeight = audit?.sites?.[0]?.scores?.config?.desktopWeight;
@@ -106,6 +122,20 @@ export function ComparisonPage() {
   const handleRetryPipeline = async () => {
     await triggerCapture();
     await triggerAnalysis({ forceRefresh: true });
+  };
+
+  const activeShotComparison = shotComparison || audit?.report?.screenshotComparison || null;
+
+  const handleRunShotComparison = async () => {
+    if (!audit) return;
+    setComparingShots(true);
+    try {
+      const res = await auditsApi.runScreenshotComparison(audit.id);
+      setShotComparison(res.screenshotComparison);
+      await reload?.();
+    } finally {
+      setComparingShots(false);
+    }
   };
 
   return (
@@ -191,12 +221,19 @@ export function ComparisonPage() {
         </div>
       )}
 
-      {actionLoading && (
-        <LoadingBanner
-          title="Running Independent Desktop, Mobile & Tablet Audits..."
-          subtitle="Playwright, Google Lighthouse, axe-core, and Vision AI are evaluating each viewport independently."
-        />
-      )}
+      {(actionLoading ||
+        audit?.status === 'analyzing' ||
+        audit?.status === 'capturing' ||
+        progress?.outcome === 'partially_completed' ||
+        progress?.outcome === 'failed') &&
+        progress && (
+          <AuditProgressPanel
+            progress={progress}
+            sseConnected={sseConnected}
+            onRetryFailed={hasFailuresOrIncomplete ? triggerRetryFailed : null}
+            retrying={actionLoading}
+          />
+        )}
 
       {loading ? (
         <LoadingView
@@ -208,6 +245,8 @@ export function ComparisonPage() {
         <EmptyAuditState title="No Comparison Available" />
       ) : (
         <div className="space-y-6">
+          <SiteSelectorBar auditId={audit.id} sites={[]} />
+
           {/* 6 Dashboard Tabs */}
           <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-black/[0.08] bg-white p-1.5 shadow-card dark:border-white/[0.12] dark:bg-[#1d1d1f]">
             {TABS.map((tab) => {
@@ -323,6 +362,81 @@ export function ComparisonPage() {
 
                 <DimensionRadarChart sites={rankedSites} mode={viewportMode} />
               </div>
+
+              {/* AI Screenshot Comparison (Multi-site Visual Differences) */}
+              {rankedSites.filter((s) => s.status === 'completed').length >= 2 && (
+                <div className="rounded-2xl border border-black/[0.08] bg-white p-5 shadow-card dark:border-white/[0.12] dark:bg-[#1d1d1f]">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] pb-3 dark:border-white/[0.08]">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="h-4 w-4 text-[#0071e3] dark:text-[#2997ff]" />
+                        <h3 className="text-sm font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">
+                          AI Screenshot Comparison Across Viewports
+                        </h3>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[#0000008f] dark:text-[#f5f5f7]/60">
+                        Side-by-side comparison under identical 1440×900, 768×1024 &amp; 390×844 captures with evidence.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRunShotComparison}
+                      disabled={comparingShots}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#1d1d1f] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-black disabled:opacity-50 dark:bg-[#0071e3]"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${comparingShots ? 'animate-spin' : ''}`} />
+                      {comparingShots ? 'Comparing...' : activeShotComparison ? 'Refresh AI Comparison' : 'Run AI Screenshot Comparison'}
+                    </button>
+                  </div>
+
+                  {activeShotComparison ? (
+                    <div className="space-y-4 text-xs">
+                      <p className="rounded-xl bg-[rgb(245,245,247)] px-4 py-3 text-[#1d1d1f] dark:bg-black/45 dark:text-[#f5f5f7]/85">
+                        {activeShotComparison.summary}
+                      </p>
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        {(activeShotComparison.majorDifferences || []).map((diff, idx) => (
+                          <div key={idx} className="rounded-xl border border-black/[0.06] bg-[rgb(245,245,247)] p-3.5 dark:border-white/[0.08] dark:bg-black/45">
+                            <div className="font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">{diff.dimension}</div>
+                            <p className="mt-1 text-[#0000008f] dark:text-[#f5f5f7]/75">{diff.summary}</p>
+                            <div className="mt-1.5 font-mono text-[10px] text-[#0071e3] dark:text-[#2997ff]">
+                              Evidence: {diff.evidence}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        {(activeShotComparison.strongerPatterns || []).map((sp, idx) => (
+                          <div key={`sp-${idx}`} className="rounded-xl bg-emerald-500/10 p-3.5">
+                            <div className="font-semibold text-emerald-700 dark:text-emerald-400">
+                              Stronger Patterns — {sp.developer}
+                            </div>
+                            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[#1d1d1f] dark:text-[#f5f5f7]/85">
+                              {(sp.patterns || []).map((p, i) => <li key={i}>{p}</li>)}
+                            </ul>
+                            <div className="mt-1.5 font-mono text-[10px] opacity-75">{sp.evidence}</div>
+                          </div>
+                        ))}
+                        {(activeShotComparison.weakerPatterns || []).map((wp, idx) => (
+                          <div key={`wp-${idx}`} className="rounded-xl bg-rose-500/10 p-3.5">
+                            <div className="font-semibold text-rose-700 dark:text-rose-400">
+                              Weaker Patterns — {wp.developer}
+                            </div>
+                            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[#1d1d1f] dark:text-[#f5f5f7]/85">
+                              {(wp.patterns || []).map((p, i) => <li key={i}>{p}</li>)}
+                            </ul>
+                            <div className="mt-1.5 font-mono text-[10px] opacity-75">{wp.evidence}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#0000008f] dark:text-[#f5f5f7]/60">
+                      Click <strong>Run AI Screenshot Comparison</strong> to inspect cross-site visual differences, stronger/weaker patterns, and evidence.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

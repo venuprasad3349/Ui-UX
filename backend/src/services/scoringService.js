@@ -34,6 +34,17 @@ export const MOBILE_WEIGHTS = {
   stability: 0.05,
 };
 
+export const TABLET_WEIGHTS = {
+  visualDesign: 0.2,
+  ux: 0.15,
+  layout: 0.15,
+  responsiveness: 0.15,
+  functionality: 0.15,
+  accessibility: 0.1,
+  performance: 0.05,
+  stability: 0.05,
+};
+
 function clampNullable(value) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
     return null;
@@ -184,19 +195,28 @@ export function computeOverallFromDeviceScores(
   desktopScore,
   mobileScore,
   desktopWeight = env.desktopWeight,
-  mobileWeight = env.mobileWeight
+  mobileWeight = env.mobileWeight,
+  tabletScore = null,
+  tabletWeight = 0
 ) {
-  const dw = Number(desktopWeight);
-  const mw = Number(mobileWeight);
-  const dValid = typeof desktopScore === 'number';
-  const mValid = typeof mobileScore === 'number';
+  const entries = [
+    { score: desktopScore, weight: Number(desktopWeight || 0) },
+    { score: mobileScore, weight: Number(mobileWeight || 0) },
+    { score: tabletScore, weight: Number(tabletWeight || 0) },
+  ].filter((e) => typeof e.score === 'number' && !Number.isNaN(e.score));
 
-  if (!dValid && !mValid) return null;
-  if (dValid && !mValid) return Math.round(desktopScore * 10) / 10;
-  if (!dValid && mValid) return Math.round(mobileScore * 10) / 10;
+  if (entries.length === 0) return null;
 
-  const totalW = dw + mw > 0 ? dw + mw : 1;
-  return Math.round(((desktopScore * dw + mobileScore * mw) / totalW) * 10) / 10;
+  const activeWeighted = entries.filter((e) => e.weight > 0);
+  if (activeWeighted.length === 0) {
+    // Fallback mean if all active weights are 0
+    const avg = entries.reduce((sum, e) => sum + e.score, 0) / entries.length;
+    return Math.round(avg * 10) / 10;
+  }
+
+  const totalW = activeWeighted.reduce((sum, e) => sum + e.weight, 0);
+  const sumScore = activeWeighted.reduce((sum, e) => sum + e.score * e.weight, 0);
+  return Math.round((sumScore / totalW) * 10) / 10;
 }
 
 export function calculateSiteScores(
@@ -206,6 +226,7 @@ export function calculateSiteScores(
 ) {
   const desktopWeight = Number(weightsConfig.desktopWeight ?? env.desktopWeight ?? 0.4);
   const mobileWeight = Number(weightsConfig.mobileWeight ?? env.mobileWeight ?? 0.6);
+  const tabletWeight = Number(weightsConfig.tabletWeight ?? 0);
 
   const enabledParameters =
     Array.isArray(weightsConfig.enabledParameters) && weightsConfig.enabledParameters.length > 0
@@ -217,6 +238,7 @@ export function calculateSiteScores(
     parameterWeights: weightsConfig.parameterWeights || null,
     desktopWeight,
     mobileWeight,
+    tabletWeight,
   };
 
   const desktop = scoreSingleDevice(
@@ -233,55 +255,69 @@ export function calculateSiteScores(
     'Mobile',
     normalizedConfig
   );
+  const tablet = scoreSingleDevice(
+    objectiveMetrics.tablet,
+    aiEvaluation.tablet || {},
+    TABLET_WEIGHTS,
+    'Tablet',
+    normalizedConfig
+  );
 
   const overall = computeOverallFromDeviceScores(
     desktop.score,
     mobile.score,
     desktopWeight,
-    mobileWeight
+    mobileWeight,
+    tablet.score,
+    tabletWeight
   );
 
-  const blendCat = (dVal, mVal) =>
-    computeOverallFromDeviceScores(dVal, mVal, desktopWeight, mobileWeight);
+  const blendCat = (dVal, mVal, tVal) =>
+    computeOverallFromDeviceScores(dVal, mVal, desktopWeight, mobileWeight, tVal, tabletWeight);
 
   return {
     overall,
-    weights: { desktop: desktopWeight, mobile: mobileWeight },
+    weights: { desktop: desktopWeight, mobile: mobileWeight, tablet: tabletWeight },
     config: normalizedConfig,
     desktop,
     mobile,
-    visualDesign: blendCat(desktop.visualDesign, mobile.visualDesign),
-    userExperience: blendCat(desktop.ux, mobile.ux),
-    layoutConsistency: blendCat(desktop.layout, mobile.layout),
-    responsiveness: blendCat(desktop.responsiveness, mobile.responsiveness),
-    navigationFunctionality: blendCat(desktop.functionality, mobile.functionality),
-    accessibility: blendCat(desktop.accessibility, mobile.accessibility),
-    performance: blendCat(desktop.performance, mobile.performance),
-    stability: blendCat(desktop.stability, mobile.stability),
+    tablet,
+    visualDesign: blendCat(desktop.visualDesign, mobile.visualDesign, tablet.visualDesign),
+    userExperience: blendCat(desktop.ux, mobile.ux, tablet.ux),
+    layoutConsistency: blendCat(desktop.layout, mobile.layout, tablet.layout),
+    responsiveness: blendCat(desktop.responsiveness, mobile.responsiveness, tablet.responsiveness),
+    navigationFunctionality: blendCat(desktop.functionality, mobile.functionality, tablet.functionality),
+    accessibility: blendCat(desktop.accessibility, mobile.accessibility, tablet.accessibility),
+    performance: blendCat(desktop.performance, mobile.performance, tablet.performance),
+    stability: blendCat(desktop.stability, mobile.stability, tablet.stability),
   };
 }
 
 export function rankSites(sites = [], weightsConfig = {}) {
   const desktopWeight = Number(weightsConfig.desktopWeight ?? env.desktopWeight ?? 0.4);
   const mobileWeight = Number(weightsConfig.mobileWeight ?? env.mobileWeight ?? 0.6);
+  const tabletWeight = Number(weightsConfig.tabletWeight ?? 0);
 
   const recomputed = sites.map((site) => {
     const scores = site.scores || {};
     if (scores.desktop && scores.mobile) {
       const dw = weightsConfig.desktopWeight !== undefined ? desktopWeight : (scores.weights?.desktop ?? desktopWeight);
       const mw = weightsConfig.mobileWeight !== undefined ? mobileWeight : (scores.weights?.mobile ?? mobileWeight);
+      const tw = weightsConfig.tabletWeight !== undefined ? tabletWeight : (scores.weights?.tablet ?? tabletWeight);
       const overall = computeOverallFromDeviceScores(
         scores.desktop.score,
         scores.mobile.score,
         dw,
-        mw
+        mw,
+        scores.tablet?.score ?? null,
+        tw
       );
       return {
         ...site,
         scores: {
           ...scores,
           overall,
-          weights: { desktop: dw, mobile: mw },
+          weights: { desktop: dw, mobile: mw, tablet: tw },
         },
       };
     }
